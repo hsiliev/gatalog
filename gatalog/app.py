@@ -94,6 +94,8 @@ class Window(Gtk.ApplicationWindow):
         self.stack.set_visible_child_name("ready")
         self.progress.hide()
         self.stop_btn.hide()
+        self.scan_btn.set_no_show_all(True)
+        self.open_btn.set_no_show_all(True)
         self.update_ui()
         for path in list(self.prefs.open_catalogs):
             if os.path.exists(path):
@@ -184,28 +186,56 @@ class Window(Gtk.ApplicationWindow):
         return combo
 
     def _build_ready_page(self):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22, halign=Gtk.Align.CENTER,
+        """Start screen: what the app does (catalog discs, browse them offline) and how to begin: create, open or
+        import a catalog, or reopen a recent one. Scanning needs an open catalog, so Scan appears after that."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, halign=Gtk.Align.CENTER,
                       valign=Gtk.Align.CENTER)
         title = Gtk.Label()
-        title.set_markup('<span size="xx-large" weight="bold">Ready to Scan</span>')
-        combo = self._source_combo()
-        combo.get_style_context().add_class("start-selector")
-        combo.set_size_request(260, -1)
-        refresh = Gtk.Button(action_name="win.refresh-drives", tooltip_text="Look for drives again (F5)")
-        refresh.get_style_context().add_class("start-refresh")
-        refresh.set_image(Gtk.Image.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON))
-        row = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
-        row.pack_start(combo, False, False, 0)
-        row.pack_start(refresh, False, False, 0)
+        title.set_markup('<span size="xx-large" weight="bold">Your disc catalogs</span>')
+        sub = Gtk.Label(label="Scan CDs, DVDs and Blu-rays once, then browse and search them without the discs.")
+        sub.get_style_context().add_class("dim-label")
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        for icon, text, action in (("document-new-symbolic", "New catalog", "win.new"),
+                                   ("document-open-symbolic", "Open catalog", "win.open"),
+                                   ("document-import-symbolic", "Import WhereIsIt catalog", "win.import")):
+            b = labeled_button(icon, text, action_name=action)
+            b.get_style_context().add_class("start-action")
+            actions.pack_start(b, False, False, 0)
         self.ready_hint = Gtk.Label(no_show_all=True)
         self.ready_hint.get_style_context().add_class("dim-label")
-        links = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
-        for text, action in (("Open catalog…", "win.open"), ("Import WhereIsIt catalog…", "win.import")):
-            links.pack_start(Gtk.Button(label=text, action_name=action, relief=Gtk.ReliefStyle.NONE), False, False, 0)
-        for w in (StartIcon(), title, row, self.ready_hint, links):
+        self.recent_title = Gtk.Label(xalign=0, no_show_all=True)
+        self.recent_title.set_markup("<b>Recent catalogs</b>")
+        self.recent_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, no_show_all=True)
+        self.recent_list.get_style_context().add_class("recent-list")
+        self.recent_list.connect("row-activated", lambda _l, row: self.open_catalog(row.path))
+        recent = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=10)
+        recent.set_size_request(460, -1)
+        recent.pack_start(self.recent_title, False, False, 0)
+        recent.pack_start(self.recent_list, False, False, 0)
+        for w in (StartIcon(), title, sub, actions, self.ready_hint, recent):
             box.pack_start(w, False, False, 0)
         self.ready_box = box
         return box
+
+    def refresh_recent(self):
+        for ch in self.recent_list.get_children():
+            self.recent_list.remove(ch)
+        paths = [p for p in self.prefs.recent if os.path.exists(p)][:6]
+        for p in paths:
+            row = Gtk.ListBoxRow()
+            row.path = p
+            line = Gtk.Box(spacing=10, margin=8)
+            line.pack_start(Gtk.Image.new_from_icon_name("folder-documents-symbolic", Gtk.IconSize.BUTTON), False, False, 0)
+            name = Gtk.Label(label=os.path.splitext(os.path.basename(p))[0], xalign=0)
+            where = Gtk.Label(label=os.path.dirname(p).replace(os.path.expanduser("~"), "~"), xalign=1, ellipsize=1)
+            where.get_style_context().add_class("dim-label")
+            line.pack_start(name, False, False, 0)
+            line.pack_start(where, True, True, 0)
+            row.add(line)
+            row.show_all()          # the list is no_show_all, so show_all() on it would skip its rows
+            self.recent_list.add(row)
+        self.recent_title.set_visible(bool(paths))
+        self.recent_list.set_visible(bool(paths))
 
     def _build_browser_page(self):
         # --- sidebar: tree of open catalogs
@@ -337,7 +367,8 @@ class Window(Gtk.ApplicationWindow):
         self.cats.append(cat)
         if path not in self.prefs.open_catalogs:
             self.prefs.open_catalogs.append(path)
-            self.prefs.save()
+        self.prefs.recent = ([path] + [p for p in self.prefs.recent if p != path])[:12]
+        self.prefs.save()
         row = self.tree_store.append(None, [cat.name, "folder-documents", Node("catalog", cat)])
         self.fill_catalog_row(row, cat)
         self.update_ui()
@@ -952,7 +983,7 @@ class Window(Gtk.ApplicationWindow):
         return path
 
     def on_active_changed(self, *_):
-        if self.is_active() and not self.busy and self.stack.get_visible_child_name() == "ready":
+        if self.is_active() and not self.busy and self.stack.get_visible_child_name() == "browser":
             self.reload_drives()
 
     def target_catalog(self) -> Cat | None:
@@ -1101,6 +1132,10 @@ class Window(Gtk.ApplicationWindow):
     def update_ui(self):
         has = bool(self.cats)
         self.stack.set_visible_child_name("browser" if has else "ready")
+        self.scan_btn.set_visible(has)
+        self.open_btn.set_visible(has)
+        if not has:
+            self.refresh_recent()
         if has:
             self.apply_view()
         for name in ("back", "forward", "up", "find", "properties", "close-catalog"):

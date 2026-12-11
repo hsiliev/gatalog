@@ -19,6 +19,7 @@ class Prefs:
     codepage: str = "cp1251"                # text encoding of imported WhereIsIt catalogs
     list_view: bool = False                 # icon view (False) or list view
     open_catalogs: list = field(default_factory=list)   # catalog files to reopen at start
+    recent: list = field(default_factory=list)          # recently opened catalog files, newest first
 
     @classmethod
     def load(cls) -> "Prefs":

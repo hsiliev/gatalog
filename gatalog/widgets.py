@@ -20,6 +20,8 @@ combobox.start-selector button:hover, button.start-refresh:hover { background: #
 combobox.start-selector button:disabled, button.start-refresh:disabled { background: #eeeeee; }
 button.start-refresh { padding: 7px 10px; }
 button.scan-button label { font-weight: bold; }
+button.start-action { padding: 10px 16px; }
+.recent-list { background: #fff; border: 1px solid #e2e2e2; border-radius: 8px; }
 box.pathbar button { padding: 3px 8px; }
 .dim { opacity: 0.65; }
 """

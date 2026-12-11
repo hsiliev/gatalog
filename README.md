@@ -29,10 +29,11 @@ them unless created with `--system-site-packages`).
 
 ## How it works
 
-Gatalog opens on a start screen like a document scanner: pick an optical drive (or *Choose folder…*) and press
-**Scan** in the header bar. You name the disc, and its folders, files and thumbnails of images are added to a
-catalog. The gear holds the settings: whether to make thumbnails, their size, and the text encoding used for
-imported catalogs.
+Gatalog opens on a start screen with the ways to begin: **New catalog**, **Open catalog**, **Import WhereIsIt
+catalog**, and a list of recently opened catalogs. Once a catalog is open, **Scan** appears in the header bar: pick an
+optical drive (or *Choose folder…*) in the selector at the bottom of the sidebar and press Scan. You name the disc, and
+its folders, files and thumbnails of images are added to the catalog. The gear holds the settings: whether to make
+thumbnails, their size, and the text encoding used for imported catalogs.
 
 Once a catalog is open the window is a file browser. The left side is a tree of the open catalogs: each catalog
 holds its discs (grouped if the catalog had groups), and each disc its folders. The right side shows the
