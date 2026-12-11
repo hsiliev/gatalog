@@ -99,7 +99,8 @@ class Window(Gtk.ApplicationWindow):
         self.stack.set_visible_child_name("ready")
         self.progress.hide()
         self.stop_btn.hide()
-        self.scan_btn.set_no_show_all(True)
+        for b in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn):
+            b.set_no_show_all(True)
         self.update_ui()
         for path in list(self.prefs.open_catalogs):
             if os.path.exists(path):
@@ -199,14 +200,21 @@ class Window(Gtk.ApplicationWindow):
         return combo
 
     def _build_ready_page(self):
-        """Start screen: what the app does and the recent catalogs. New / Open / Import are in the header bar;
-        Scanning needs an open catalog, so Scan appears there after one is open."""
+        """Start screen: what the app does and the recent catalogs. New / Open / Import sit under the tagline here and move
+        to the header bar once a catalog is open, where Scan appears too."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, halign=Gtk.Align.CENTER,
                       valign=Gtk.Align.CENTER)
         title = Gtk.Label()
         title.set_markup('<span size="xx-large" weight="bold">Your disc catalogs</span>')
         sub = Gtk.Label(label="Scan CDs, DVDs and Blu-rays once, then browse and search them without the discs.")
         sub.get_style_context().add_class("dim-label")
+        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
+        for icon, text, action in (("document-new-symbolic", "New catalog", "win.new"),
+                                   ("document-open-symbolic", "Open catalog", "win.open"),
+                                   ("document-import-symbolic", "Import WhereIsIt catalog", "win.import")):
+            b = labeled_button(icon, text, action_name=action)
+            b.get_style_context().add_class("start-action")
+            actions.pack_start(b, False, False, 0)
         self.ready_hint = Gtk.Label(no_show_all=True)
         self.ready_hint.get_style_context().add_class("dim-label")
         self.recent_title = Gtk.Label(xalign=0, no_show_all=True)
@@ -218,7 +226,7 @@ class Window(Gtk.ApplicationWindow):
         recent.set_size_request(460, -1)
         recent.pack_start(self.recent_title, False, False, 0)
         recent.pack_start(self.recent_list, False, False, 0)
-        for w in (StartIcon(), title, sub, self.ready_hint, recent):
+        for w in (StartIcon(), title, sub, actions, self.ready_hint, recent):
             box.pack_start(w, False, False, 0)
         self.ready_box = box
         return box
@@ -1202,7 +1210,8 @@ class Window(Gtk.ApplicationWindow):
     def update_ui(self):
         has = bool(self.cats)
         self.stack.set_visible_child_name("browser" if has else "ready")
-        self.scan_btn.set_visible(has)
+        for b in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn):
+            b.set_visible(has)          # on the start page the same actions are in the page body
         if not has:
             self.refresh_recent()
         if has:

@@ -29,7 +29,7 @@ them unless created with `--system-site-packages`).
 
 ## How it works
 
-Gatalog opens on a start screen with the ways to begin: **New catalog**, **Open catalog**, **Import WhereIsIt
+Gatalog opens on a start screen with the ways to begin (they move to the header bar once a catalog is open): **New catalog**, **Open catalog**, **Import WhereIsIt
 catalog**, and a list of recently opened catalogs. Once a catalog is open, **Scan** appears in the header bar: pick an
 optical drive (or *Choose folder…*) in the selector at the bottom of the sidebar and press Scan. You name the disc, and
 its folders, files and thumbnails of images are added to the catalog. **Preferences** (hamburger menu, Ctrl+,) holds whether to make
