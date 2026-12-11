@@ -39,8 +39,10 @@ Once a catalog is open the window is a file browser. The left side is a tree of 
 holds its discs (grouped if the catalog had groups), and each disc its folders. The right side shows the
 selected folder as icons (with thumbnails) or as a list.
 
-- **Save** (the arrow button, Ctrl+S) writes a consistent copy of the open catalog to another file. Changes are
-  stored in the catalog file as you make them, so this is for backups and copies.
+- **New** and **imported** catalogs are kept in a temporary file, marked “(unsaved)”, until you press **Save**
+  (the arrow button, Ctrl+S), which asks where to put the file. Closing an unsaved catalog asks whether to save it.
+  **Save a copy…** (hamburger menu, Ctrl+Shift+S) writes a backup of any catalog. Changes to a saved catalog are
+  stored in its file as you make them.
 - **Catalogs** are single files (`*.gatalog`, SQLite). *New catalog…*, *Open catalog…* and *Close catalog* are in
   the menu; several catalogs can be open at once.
 - **Import WhereIsIt catalog…** converts `.ctf` (and `.bak`) files. Pick one or more, then the folder to save the

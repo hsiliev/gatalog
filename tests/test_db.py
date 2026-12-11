@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from gatalog.db import CatalogDB  # noqa: E402
+from gatalog.db import CatalogDB, delete_catalog_files, new_unsaved_path, write_copy  # noqa: E402
 from gatalog.importer import scan_folder  # noqa: E402
 
 
@@ -50,6 +50,24 @@ def test_vacuum_copy_is_a_complete_catalog():
     db.close()
 
 
+def test_unsaved_catalog_is_saved_by_writing_a_copy():
+    """New and imported catalogs live in a temporary file until Save picks where they go."""
+    os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()
+    a, b = new_unsaved_path("Untitled"), new_unsaved_path("Untitled")
+    assert a != b and a.startswith(os.environ["XDG_CACHE_HOME"]) and not os.path.exists(a)
+    db = CatalogDB.create(a, "Untitled")
+    db.set_meta("source", "new")
+    db.close()
+    dest = os.path.join(tempfile.mkdtemp(), "mine.gatalog")
+    write_copy(a, dest)
+    delete_catalog_files(a)
+    assert not os.path.exists(a) and not os.path.exists(a + "-wal")
+    kept = CatalogDB.open(dest)
+    assert kept.name == "Untitled" and kept.get_meta("source") == "new"
+    kept.close()
+    assert not os.path.exists(dest + ".partial")
+
+
 def test_open_rejects_foreign_file():
     path = os.path.join(tempfile.mkdtemp(), "x.gatalog")
     open(path, "wb").write(b"not a database")
@@ -63,5 +81,6 @@ def test_open_rejects_foreign_file():
 if __name__ == "__main__":
     test_scan_browse_search_remove()
     test_vacuum_copy_is_a_complete_catalog()
+    test_unsaved_catalog_is_saved_by_writing_a_copy()
     test_open_rejects_foreign_file()
     print("OK")

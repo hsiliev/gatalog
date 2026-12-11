@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import struct
+import uuid
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
@@ -114,6 +115,48 @@ def jpeg_size(data: bytes) -> tuple[int, int] | None:
             return w, h
         i += 2 + struct.unpack_from('>H', data, i + 2)[0]
     return None
+
+
+def unsaved_dir() -> str:
+    """Where catalogs live until the user saves them (new and imported ones)."""
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    path = os.path.join(base, "gatalog", "unsaved")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def new_unsaved_path(stem: str) -> str:
+    safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in stem).strip() or "catalog"
+    while True:
+        path = os.path.join(unsaved_dir(), f"{safe}-{uuid.uuid4().hex[:8]}.gatalog")
+        if not os.path.exists(path):
+            return path
+
+
+def delete_catalog_files(path: str) -> None:
+    for suffix in ("", "-wal", "-shm", ".partial"):
+        try:
+            os.remove(path + suffix)
+        except FileNotFoundError:
+            pass
+
+
+def write_copy(src_path: str, dest: str) -> None:
+    """Write a consistent copy of a catalog (safe while it is open elsewhere). An existing `dest` is replaced."""
+    tmp = dest + ".partial"
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    src = sqlite3.connect(src_path)
+    try:
+        src.execute("VACUUM INTO ?", (tmp,))
+    finally:
+        src.close()
+    os.replace(tmp, dest)
+    for suffix in ("-wal", "-shm"):             # leftovers of a replaced catalog must not mix with the new file
+        try:
+            os.remove(dest + suffix)
+        except FileNotFoundError:
+            pass
 
 
 class CatalogDB:

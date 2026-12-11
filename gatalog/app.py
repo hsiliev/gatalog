@@ -16,7 +16,7 @@ gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk  # noqa: E402
 
 from . import drives  # noqa: E402
-from .db import CatalogDB, Disc, Entry  # noqa: E402
+from .db import CatalogDB, Disc, Entry, delete_catalog_files, new_unsaved_path, write_copy  # noqa: E402
 from .importer import Cancelled, import_ctf, scan_folder  # noqa: E402
 from .jobs import Cancelled as JobCancelled  # noqa: E402
 from .prefs import Prefs  # noqa: E402
@@ -35,12 +35,17 @@ CODEPAGES = (("cp1251", "Cyrillic (Windows-1251)"), ("cp1252", "Western (Windows
 class Cat:
     """An open catalog file."""
 
-    def __init__(self, path: str, db: CatalogDB):
+    def __init__(self, path: str, db: CatalogDB, saved: bool = True):
         self.path, self.db = path, db
+        self.saved = saved            # False: lives in a temporary file until the user saves it
 
     @property
     def name(self) -> str:
         return self.db.name
+
+    @property
+    def label(self) -> str:
+        return self.name if self.saved else f"{self.name} (unsaved)"
 
 
 @dataclass
@@ -108,7 +113,7 @@ class Window(Gtk.ApplicationWindow):
         table = (
             ("scan", self.on_scan, "<Primary>r"), ("stop", self.on_stop, None),
             ("new", self.on_new_catalog, "<Primary>n"), ("open", self.on_open, "<Primary>o"),
-            ("import", self.on_import, "<Primary>i"), ("save", self.on_save, "<Primary>s"), ("preferences", self.on_preferences, "<Primary>comma"), ("close-catalog", self.on_close_catalog, "<Primary>w"),
+            ("import", self.on_import, "<Primary>i"), ("save", self.on_save, "<Primary>s"), ("save-as", self.on_save_copy, "<Primary><Shift>s"), ("preferences", self.on_preferences, "<Primary>comma"), ("close-catalog", self.on_close_catalog, "<Primary>w"),
             ("back", self.go_back, "<Alt>Left"), ("forward", self.go_forward, "<Alt>Right"),
             ("up", self.go_up, "<Alt>Up"), ("find", self.on_find, "<Primary>f"),
             ("properties", self.on_properties, "<Alt>Return"),
@@ -140,14 +145,15 @@ class Window(Gtk.ApplicationWindow):
             hb.pack_start(w)
         menu = Gio.Menu()
         for text, action in (("New catalog…", "win.new"), ("Open catalog…", "win.open"),
-                             ("Import WhereIsIt catalog…", "win.import"), ("Close catalog", "win.close-catalog"),
+                             ("Import WhereIsIt catalog…", "win.import"), ("Save a copy…", "win.save-as"),
+                             ("Close catalog", "win.close-catalog"),
                              ("Preferences", "win.preferences"), ("Quit", "win.quit")):
             menu.append(text, action)
         mb = Gtk.MenuButton(menu_model=menu, tooltip_text="Menu")
         mb.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
         hb.pack_end(mb)
-        self.save_btn = Gtk.Button(action_name="win.save", tooltip_text="Save a copy of the catalog… (Ctrl+S)\n"
-                                   "Changes are already stored in the catalog file as you make them.")
+        self.save_btn = Gtk.Button(action_name="win.save", tooltip_text="Save the catalog (Ctrl+S)\n"
+                                   "New and imported catalogs stay in a temporary file until saved.")
         self.save_btn.set_image(Gtk.Image.new_from_icon_name("document-save-symbolic", Gtk.IconSize.BUTTON))
         hb.pack_end(self.save_btn)
         return hb
@@ -351,7 +357,7 @@ class Window(Gtk.ApplicationWindow):
         return paned
 
     # ------------------------------------------------------------------ catalogs: open / close / tree
-    def open_catalog(self, path: str, quiet: bool = False) -> Cat | None:
+    def open_catalog(self, path: str, quiet: bool = False, unsaved: bool = False) -> Cat | None:
         path = os.path.abspath(path)
         for c in self.cats:
             if c.path == path:
@@ -363,17 +369,21 @@ class Window(Gtk.ApplicationWindow):
             if not quiet:
                 self.error(f"Cannot open {path}: {e}")
             return None
-        cat = Cat(path, db)
+        cat = Cat(path, db, saved=not unsaved)
         self.cats.append(cat)
-        if path not in self.prefs.open_catalogs:
-            self.prefs.open_catalogs.append(path)
-        self.prefs.recent = ([path] + [p for p in self.prefs.recent if p != path])[:12]
-        self.prefs.save()
-        row = self.tree_store.append(None, [cat.name, "folder-documents", Node("catalog", cat)])
+        if cat.saved:
+            self.remember(path)
+        row = self.tree_store.append(None, [cat.label, "folder-documents", Node("catalog", cat)])
         self.fill_catalog_row(row, cat)
         self.update_ui()
         self.reveal(Node("catalog", cat))
         return cat
+
+    def remember(self, path: str):
+        if path not in self.prefs.open_catalogs:
+            self.prefs.open_catalogs.append(path)
+        self.prefs.recent = ([path] + [p for p in self.prefs.recent if p != path])[:12]
+        self.prefs.save()
 
     def fill_catalog_row(self, row: Gtk.TreeIter, cat: Cat):
         while (ch := self.tree_store.iter_children(row)) is not None:
@@ -839,79 +849,111 @@ class Window(Gtk.ApplicationWindow):
             self.open_catalog(p)
 
     def on_new_catalog(self) -> Cat | None:
-        dlg = self.chooser("New catalog", Gtk.FileChooserAction.SAVE, "Create")
-        dlg.set_do_overwrite_confirmation(True)
-        dlg.set_current_name("Catalog.gatalog")
-        path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else None
-        dlg.destroy()
-        if not path:
-            return None
-        if not path.endswith(".gatalog"):
-            path += ".gatalog"
-        if os.path.exists(path):
-            try:
-                os.remove(path)
-                for s in ("-wal", "-shm"):
-                    if os.path.exists(path + s):
-                        os.remove(path + s)
-            except OSError as e:
-                self.error(f"Cannot replace {path}: {e}")
-                return None
+        """An empty catalog in a temporary file; Save decides where it goes."""
+        path = new_unsaved_path("New catalog")
         try:
-            CatalogDB.create(path).close()
+            CatalogDB.create(path, "New catalog").close()
         except OSError as e:
-            self.error(f"Cannot create {path}: {e}")
+            self.error(f"Cannot create a catalog: {e}")
             return None
-        return self.open_catalog(path)
+        return self.open_catalog(path, unsaved=True)
 
-    def on_save(self):
-        """Save a consistent copy of the open catalog (SQLite VACUUM INTO: safe while the catalog is in use)."""
-        cat = self.node.cat if self.node is not None else (self.cats[0] if self.cats else None)
-        if cat is None or self.busy:
-            return
-        dlg = self.chooser("Save a copy of the catalog", Gtk.FileChooserAction.SAVE, "Save")
+    def current_catalog(self) -> Cat | None:
+        return self.node.cat if self.node is not None else (self.cats[0] if self.cats else None)
+
+    def ask_destination(self, cat: Cat) -> str | None:
+        dlg = self.chooser("Save catalog" if not cat.saved else "Save a copy of the catalog", Gtk.FileChooserAction.SAVE, "Save")
         dlg.set_do_overwrite_confirmation(True)
-        dlg.set_current_folder(os.path.dirname(cat.path))
-        dlg.set_current_name(os.path.splitext(os.path.basename(cat.path))[0] + " copy.gatalog")
+        saved = [c.path for c in self.cats if c.saved]
+        dlg.set_current_folder(os.path.dirname(saved[0]) if saved else os.path.expanduser("~"))
+        dlg.set_current_name(cat.name + (".gatalog" if not cat.saved else " copy.gatalog"))
         dest = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else None
         dlg.destroy()
         if not dest:
-            return
+            return None
         if not dest.endswith(".gatalog"):
             dest += ".gatalog"
-        if os.path.abspath(dest) == cat.path:
-            return self.error("Choose a different file: this is the catalog that is open.")
+        if any(os.path.abspath(dest) == c.path for c in self.cats):
+            self.error("That file is an open catalog. Choose another file.")
+            return None
+        return dest
+
+    def adopt(self, cat: Cat, dest: str):
+        """The unsaved catalog now lives at `dest`: switch to it and drop the temporary file."""
+        old = cat.path
+        cat.db.close()
+        cat.db = CatalogDB.open(dest)
+        cat.path, cat.saved = dest, True
+        delete_catalog_files(old)
+        self.remember(dest)
+        row = self.cat_row(cat)
+        if row is not None:
+            self.tree_store[row][0] = cat.label
+        self.update_ui()
+
+    def on_save(self):
+        """Save the current catalog if it is new or imported (asks where); a saved catalog is already stored."""
+        cat = self.current_catalog()
+        if cat is not None and not cat.saved and not self.busy:
+            self.save_catalog(cat, adopt=True)
+
+    def on_save_copy(self):
+        cat = self.current_catalog()
+        if cat is not None and not self.busy:
+            self.save_catalog(cat, adopt=not cat.saved)
+
+    def save_catalog(self, cat: Cat, adopt: bool):
+        dest = self.ask_destination(cat)
+        if not dest:
+            return
         self.set_busy(True, f"Saving {os.path.basename(dest)}…")
 
-        def work(_cancel):
-            tmp = dest + ".partial"
-            if os.path.exists(tmp):
-                os.remove(tmp)
-            src = CatalogDB.open(cat.path)
-            try:
-                src.conn.execute("VACUUM INTO ?", (tmp,))
-            finally:
-                src.close()
-            os.replace(tmp, dest)          # replaces an existing file the user agreed to overwrite
-            return dest
-
-        def finished(res, exc):
+        def finished(_res, exc):
             self.set_busy(False)
             if exc:
                 self.error(f"Could not save: {exc}")
-            else:
-                self.status.set_text(f"Saved {res}")
-        self.run_async(work, finished)
+                return
+            if adopt:
+                self.adopt(cat, dest)
+            self.status.set_text(f"Saved {dest}")
+        self.run_async(lambda _cancel: write_copy(cat.path, dest), finished)
+
+    def resolve_unsaved(self, cat: Cat) -> bool:
+        """Before closing: ask what to do with an unsaved catalog. False = the user cancelled."""
+        if cat.saved:
+            return True
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                text=f"Save “{cat.name}” before closing?")
+        dlg.format_secondary_text("It has not been saved yet. If you discard it, it is gone.")
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Discard", Gtk.ResponseType.REJECT, "Save…", Gtk.ResponseType.OK)
+        answer = dlg.run()
+        dlg.destroy()
+        if answer == Gtk.ResponseType.OK:
+            dest = self.ask_destination(cat)
+            if not dest:
+                return False
+            try:
+                write_copy(cat.path, dest)
+            except Exception as e:  # noqa: BLE001
+                self.error(f"Could not save: {e}")
+                return False
+            self.adopt(cat, dest)
+            return True
+        return answer == Gtk.ResponseType.REJECT
 
     def on_close_catalog(self):
         if self.node is not None:
             self.close_catalog(self.node.cat)
 
     def close_catalog(self, cat: Cat):
+        if not self.resolve_unsaved(cat):
+            return
         row = self.cat_row(cat)
         if row is not None:
             self.tree_store.remove(row)
         cat.db.close()
+        if not cat.saved:
+            delete_catalog_files(cat.path)             # discarded
         self.cats.remove(cat)
         if cat.path in self.prefs.open_catalogs:
             self.prefs.open_catalogs.remove(cat.path)
@@ -941,20 +983,8 @@ class Window(Gtk.ApplicationWindow):
             self.import_files(paths)
 
     def import_files(self, paths: list[str]):
-        dlg = self.chooser("Save the imported catalogs in…", Gtk.FileChooserAction.SELECT_FOLDER, "Choose")
-        dlg.set_current_folder(os.path.dirname(paths[0]))
-        dest = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else None
-        dlg.destroy()
-        if not dest:
-            return
-        jobs, skipped = [], []
-        for p in paths:
-            out = os.path.join(dest, os.path.splitext(os.path.basename(p))[0] + (".bak" if p.lower().endswith(".bak") else "") + ".gatalog")
-            (skipped if os.path.exists(out) else jobs).append((p, out))
-        if skipped:
-            self.error("Already exists, skipped:\n" + "\n".join(o for _p, o in skipped))
-        if not jobs:
-            return
+        """Convert each .ctf into a temporary catalog; Save decides where it goes."""
+        jobs = [(p, new_unsaved_path(os.path.splitext(os.path.basename(p))[0])) for p in paths]
         codepage = self.prefs.codepage
         self.set_busy(True, "Importing…")
 
@@ -976,7 +1006,7 @@ class Window(Gtk.ApplicationWindow):
                 self.error(f"Import failed: {exc}")
                 return
             for out in res:
-                self.open_catalog(out)
+                self.open_catalog(out, unsaved=True)
         self.run_async(work, finished)
 
     # ------------------------------------------------------------------ scan
@@ -1177,8 +1207,10 @@ class Window(Gtk.ApplicationWindow):
             self.refresh_recent()
         if has:
             self.apply_view()
-        for name in ("back", "forward", "up", "find", "properties", "close-catalog", "save"):
+        for name in ("back", "forward", "up", "find", "properties", "close-catalog", "save-as"):
             self.actions[name].set_enabled(has)
+        cur = self.node.cat if self.node is not None else None
+        self.actions["save"].set_enabled(cur is not None and not cur.saved)
 
     def error(self, msg: str):
         dlg = Gtk.MessageDialog(transient_for=self, modal=True, message_type=Gtk.MessageType.ERROR,
@@ -1187,6 +1219,9 @@ class Window(Gtk.ApplicationWindow):
         dlg.destroy()
 
     def on_close(self, *_):
+        for c in list(self.cats):
+            if not self.resolve_unsaved(c):
+                return True                              # cancelled: keep the window open
         if self.cancel:
             self.cancel.set()
         for c in self.cats:
