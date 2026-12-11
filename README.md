@@ -1,0 +1,67 @@
+# Gatalog
+
+Offline catalog of your CDs, DVDs and Blu-rays for Linux (GTK3 + Cairo). Scan a disc or folder once, then
+browse and search what is on every disc without inserting it. Imports [WhereIsIt](https://www.whereisit-soft.com/)
+(`.ctf`) catalogs, including their thumbnails.
+
+> **Vibe-coded:** this app was built almost entirely by prompting an AI coding assistant (Claude Code), with a
+> human steering and testing, not hand-written line by line. Expect rough edges, and review the code before
+> relying on it.
+
+![Gatalog browsing a scanned disc, with sample data](docs/screenshot.png)
+
+## Install
+
+A Debian/Ubuntu package (`.deb`) is attached to every
+[release](https://github.com/hsiliev/gatalog/releases). Download it and install with:
+
+    sudo apt install ./gatalog_<version>_all.deb
+
+It pulls in the GTK dependencies and adds `gatalog` to the command line and the app menu.
+Build it yourself with `packaging/build-deb.sh <version>`.
+
+## Run from source
+
+    ./main.py [catalog.gatalog | catalog.ctf ...]
+
+Needs the system packages `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0` (the project `.venv` cannot see
+them unless created with `--system-site-packages`).
+
+## How it works
+
+Gatalog opens on a start screen like a document scanner: pick an optical drive (or *Choose folder…*) and press
+**Scan** in the header bar. You name the disc, and its folders, files and thumbnails of images are added to a
+catalog. The gear holds the settings: whether to make thumbnails, their size, and the text encoding used for
+imported catalogs.
+
+Once a catalog is open the window is a file browser. The left side is a tree of the open catalogs: each catalog
+holds its discs (grouped if the catalog had groups), and each disc its folders. The right side shows the
+selected folder as icons (with thumbnails) or as a list.
+
+- **Catalogs** are single files (`*.gatalog`, SQLite). *New catalog…*, *Open catalog…* and *Close catalog* are in
+  the menu; several catalogs can be open at once.
+- **Import WhereIsIt catalog…** converts `.ctf` (and `.bak`) files. Pick one or more, then the folder to save the
+  new `.gatalog` files in. WhereIsIt's own thumbnails are kept. The `.ctf` is only read, never changed.
+- **Search** (Ctrl+F) finds files and folders by any part of their name across all open catalogs.
+- **Properties** (right click, or Alt+Enter) shows a disc's label, file system, scan date, size and file count, and
+  a file's size, date, text notes (image size, tags) and thumbnail.
+- *Remove disc from catalog…* deletes only the catalog entry, never anything on a disc.
+
+Keys: Ctrl+R scan, Ctrl+O open, Ctrl+I import, Ctrl+F search, Alt+Left/Right/Up navigate, F5 look for drives.
+
+## Notes
+
+- Text in WhereIsIt catalogs has no stored encoding; Windows-1251 is assumed by default (change it in the
+  settings before importing if names look wrong).
+- Catalogs written with WhereIsIt's per-byte cipher option are not supported (none were available to test).
+- Audio CDs cannot be scanned (only imported); a scanned disc is read through its mounted file system.
+
+## Development checks
+
+    PYTHONPATH=. /usr/bin/python3 tests/test_db.py            # store and folder scan
+    PYTHONPATH=. /usr/bin/python3 tests/test_ctf.py a.CTF ... # reader check on real catalogs
+    PYTHONPATH=. /usr/bin/python3 tests/test_import.py a.CTF  # import and count
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

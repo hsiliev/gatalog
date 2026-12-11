@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gatalog
+Comment=Offline disc catalog browser
+Exec=gatalog %F
+Icon=org.gatalog.Gatalog
+Terminal=false
+Categories=Utility;FileTools;
