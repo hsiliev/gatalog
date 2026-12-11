@@ -1,0 +1,77 @@
+# AGENTS.md
+
+Guidance for an AI coding agent continuing this project.
+
+## What this project is
+The goal is an app that **imports WhereIsIt catalog files (`.ctf`, "Catalog 3.00")** into the app's
+**own storage format** (single-file SQLite; see "Own storage format" below). The user does **not** need to write `.ctf`
+files. The importer is **done and validated** (35 real catalogs parse with no mismatch). The app is
+**Python 3 + GTK 3 + Cairo** for Linux Mint Cinnamon, laid out like the user's sibling project `../gInlay`.
+
+## Layout
+- `sample/` was **deleted by the user's request** (it held their catalogs). Tests that use
+  `sample/` (`tests/test_ctf.py`, `tests/test_import.py`) need catalogs to be copied back in or passed as arguments.
+- `gatalog/`: the app (`ctf.py` reader, `db.py` SQLite store, `importer.py`, `app.py` GTK3 UI). `main.py` starts it.
+  `packaging/build-deb.sh` builds the .deb.
+- `main.py`: the entry point (`./main.py [catalog.gatalog | file.CTF ...]`). `tests/`: plain scripts, run each with
+  `PYTHONPATH=. /usr/bin/python3 tests/test_x.py`; `.github/workflows/` runs them and builds the .deb on release.
+
+## Ground rules
+- **Do not modify `sample/`.**
+- Do not change system settings or install packages without asking. Ask the user to run sudo commands themselves
+  (`! sudo ...`).
+- Use `python3 -I` for scripts that read untrusted files.
+
+## Own storage format (design discussed with the user)
+Decided with the user:
+- **SQLite, one single file** (e.g. `*.gatalog`). Not a folder, not nested DBs or a ZIP of DBs
+  (SQLite can't open a DB stored inside a BLOB or ZIP in place).
+- **One shared catalog** (`disc`, `entry`) plus **per-disc thumbnail tables** `thumb_<discid>`
+  inside the same file. A per-disc table makes drop and re-scan cheap and atomic (build
+  `thumb_N_new`, swap in one transaction).
+- Disc ids are app-generated integers, so formatting them into table names is fine; still cast
+  with `int()` at the one place that builds the name.
+
+Workload (from the user): 100-200 Blu-ray data discs of 25-100 GB, mostly **images**. Estimate:
+1-4 million entries total (roughly 0.15-0.6 GB plus search index). Thumbnails dominate: 160 px WebP
+is about 6-8 KB each, so tens of GB if every image gets one. **Open question for the user:** a
+thumbnail for every image, or only a few per disc? Check what the `.ctf` samples actually store
+before generating anything (reuse WhereIsIt's thumbnails if they are usable).
+
+Draft schema (a guess until the `.ctf` fields are known; adjust to what the format holds):
+```sql
+PRAGMA application_id = 0x47414C47;   -- "GALG"
+PRAGMA user_version   = 1;
+PRAGMA auto_vacuum    = INCREMENTAL;  -- must be set before the first table is created
+PRAGMA journal_mode   = WAL;
+
+CREATE TABLE disc (
+  id INTEGER PRIMARY KEY, label TEXT, title TEXT, volume_serial TEXT,
+  media_type TEXT,                    -- BD-25 / BD-50 / BD-100
+  capacity INTEGER, used INTEGER, shelf_location TEXT, notes TEXT,
+  scanned_at INTEGER, thumb_schema INTEGER NOT NULL DEFAULT 1, cover_entry_id INTEGER);
+
+CREATE TABLE entry (
+  id INTEGER PRIMARY KEY,
+  disc_id INTEGER NOT NULL REFERENCES disc(id) ON DELETE CASCADE,
+  parent_id INTEGER,                  -- NULL for disc root
+  name TEXT NOT NULL, is_dir INTEGER NOT NULL,
+  size INTEGER, mtime INTEGER, ext TEXT, width INTEGER, height INTEGER);
+CREATE INDEX entry_browse ON entry(disc_id, parent_id, name);
+CREATE INDEX entry_ext    ON entry(ext);
+CREATE VIRTUAL TABLE entry_fts USING fts5(name, content='entry', content_rowid='id');
+
+-- per disc, created at import (N is an integer disc id):
+CREATE TABLE thumb_N (
+  entry_id INTEGER PRIMARY KEY,       -- = entry.id
+  mime TEXT, w INTEGER, h INTEGER, hash BLOB, data BLOB NOT NULL) WITHOUT ROWID;
+
+CREATE TABLE thumb_index (hash BLOB, disc_id INTEGER, entry_id INTEGER);  -- duplicate detection
+CREATE INDEX thumb_index_hash ON thumb_index(hash);
+```
+Operations: import = one transaction for `disc` and `entry` rows, then create and fill `thumb_N`.
+Remove disc = `DELETE FROM disc` (cascades), `DROP TABLE thumb_N`, delete its `thumb_index` rows,
+`PRAGMA incremental_vacuum`. Keep thumbnail BLOBs out of `SELECT *` on `entry`. Back up with
+`VACUUM INTO` or the SQLite backup API, not `cp`, while the app is running. Add a JSON export as a
+secondary format. Not yet verified: FTS5 and `WITHOUT ROWID` performance at ~4M rows; benchmark on
+generated data before committing. Do not hash file contents (reading 100 GB per disc is not worth it).
