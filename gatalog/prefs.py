@@ -17,6 +17,7 @@ class Prefs:
     thumbnails: bool = True                 # make a thumbnail for every image when scanning
     thumb_size: int = 160                   # longest side in pixels
     codepage: str = "cp1251"                # text encoding of imported WhereIsIt catalogs
+    zoom: int = 64                          # icon size in the icon view, pixels
     list_view: bool = False                 # icon view (False) or list view
     open_catalogs: list = field(default_factory=list)   # catalog files to reopen at start
     recent: list = field(default_factory=list)          # recently opened catalog files, newest first

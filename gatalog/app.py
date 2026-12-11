@@ -23,7 +23,8 @@ from .prefs import Prefs  # noqa: E402
 from .widgets import (ICON_DIR, ICON_FILE, StartIcon, file_icon, format_time, human_size, install_css, labeled_button,  # noqa: E402
                       pixbuf_from_bytes, themed_icon)
 
-ICON_PX = 64            # icon view item size
+ICON_PX = 64            # default icon view item size (zoom slider: ZOOM_MIN..ZOOM_MAX)
+ZOOM_MIN, ZOOM_MAX = 32, 192
 LIST_PX = 22            # list view icon size
 CHOOSE = "choose"
 FOLDER = "folder"
@@ -313,7 +314,9 @@ class Window(Gtk.ApplicationWindow):
 
         # --- content: one list store shared by an icon view and a list view
         self.store = Gtk.ListStore(GdkPixbuf.Pixbuf, str, str, str, str, str, GObject.TYPE_PYOBJECT, GObject.TYPE_INT64)
-        self.iconview = Gtk.IconView(model=self.store, item_width=118, margin=6, selection_mode=Gtk.SelectionMode.MULTIPLE)
+        self.iconview = Gtk.IconView(model=self.store, item_width=self.prefs.zoom + 54, margin=6, selection_mode=Gtk.SelectionMode.MULTIPLE)
+        self.iconview.add_events(Gdk.EventMask.SCROLL_MASK)
+        self.iconview.connect("scroll-event", self.on_scroll_zoom)
         self.iconview.set_pixbuf_column(0)
         self.iconview.set_text_column(1)
         self.iconview.connect("item-activated", self.on_icon_activated)
@@ -351,6 +354,14 @@ class Window(Gtk.ApplicationWindow):
         bar = Gtk.Box(spacing=8, margin=4)
         bar.pack_start(self.status, True, True, 0)
         bar.pack_end(self.progress, False, False, 0)
+        self.zoom = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, ZOOM_MIN, ZOOM_MAX, 8)
+        self.zoom.set_value(self.prefs.zoom)
+        self.zoom.set_draw_value(False)
+        self.zoom.set_size_request(120, -1)
+        self.zoom.set_tooltip_text("Zoom (Ctrl+scroll)")
+        self.zoom.connect("value-changed", self.on_zoom)
+        self._zoom_timer = 0
+        bar.pack_end(self.zoom, False, False, 0)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         right.pack_start(tb, False, False, 0)
@@ -523,7 +534,7 @@ class Window(Gtk.ApplicationWindow):
                 format_time(e.mtime), n.note or (e.info.splitlines()[0] if e.info else ""))
 
     def icon_px(self) -> int:
-        return LIST_PX if self.prefs.list_view else ICON_PX
+        return LIST_PX if self.prefs.list_view else self.prefs.zoom
 
     def fill_content(self, nodes: list[Node]):
         self.thumb_token += 1
@@ -545,7 +556,7 @@ class Window(Gtk.ApplicationWindow):
     def load_thumbs(self, token: int, todo: list, start: int) -> bool:
         if token != self.thumb_token:
             return False
-        px = ICON_PX if not self.prefs.list_view else LIST_PX
+        px = self.icon_px()
         for i, n in todo[start:start + 24]:
             data = n.cat.db.thumbnail(n.disc_id, n.entry_id)
             pb = pixbuf_from_bytes(data, px) if data else None
@@ -628,6 +639,29 @@ class Window(Gtk.ApplicationWindow):
 
     def apply_view(self):
         self.content_stack.set_visible_child_name("list" if self.prefs.list_view else "icons")
+        self.zoom.set_sensitive(not self.prefs.list_view)
+
+    def on_zoom(self, scale):
+        self.prefs.zoom = int(scale.get_value())
+        self.iconview.set_item_width(self.prefs.zoom + 54)
+        if self._zoom_timer:
+            GLib.source_remove(self._zoom_timer)
+        self._zoom_timer = GLib.timeout_add(120, self.apply_zoom)    # redraw once the slider rests
+
+    def apply_zoom(self):
+        self._zoom_timer = 0
+        self.prefs.save()
+        if len(self.store) and not self.prefs.list_view:
+            self.fill_content([row[6] for row in self.store])      # same rows (or search results) at the new size
+        return False
+
+    def on_scroll_zoom(self, _w, ev):
+        if not ev.state & Gdk.ModifierType.CONTROL_MASK or self.prefs.list_view:
+            return False
+        step = 8 if ev.direction == Gdk.ScrollDirection.UP else -8
+        if ev.direction in (Gdk.ScrollDirection.UP, Gdk.ScrollDirection.DOWN):
+            self.zoom.set_value(min(ZOOM_MAX, max(ZOOM_MIN, self.zoom.get_value() + step)))
+        return True
 
     # ------------------------------------------------------------------ search
     def on_find(self):
