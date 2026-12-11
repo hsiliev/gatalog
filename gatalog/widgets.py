@@ -34,7 +34,8 @@ def install_css() -> None:
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
-ICON_FILE = os.path.join(os.path.dirname(__file__), "icons", "org.gatalog.Gatalog.svg")
+ICON_DIR = os.path.join(os.path.dirname(__file__), "icons")
+ICON_FILE = os.path.join(ICON_DIR, "org.gatalog.Gatalog.svg")
 
 
 def StartIcon(size: int = 160) -> Gtk.Image:

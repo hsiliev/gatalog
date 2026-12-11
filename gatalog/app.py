@@ -20,7 +20,7 @@ from .db import CatalogDB, Disc, Entry, delete_catalog_files, new_unsaved_path, 
 from .importer import Cancelled, import_ctf, scan_folder  # noqa: E402
 from .jobs import Cancelled as JobCancelled  # noqa: E402
 from .prefs import Prefs  # noqa: E402
-from .widgets import (ICON_FILE, StartIcon, file_icon, format_time, human_size, install_css, labeled_button,  # noqa: E402
+from .widgets import (ICON_DIR, ICON_FILE, StartIcon, file_icon, format_time, human_size, install_css, labeled_button,  # noqa: E402
                       pixbuf_from_bytes, themed_icon)
 
 ICON_PX = 64            # icon view item size
@@ -137,7 +137,7 @@ class Window(Gtk.ApplicationWindow):
                                       tooltip_text="Create an empty catalog (Ctrl+N)")
         self.open_btn = labeled_button("document-open-symbolic", "Open catalog", action_name="win.open",
                                        tooltip_text="Open a catalog file (Ctrl+O)")
-        self.import_btn = labeled_button("document-import-symbolic", "Import WhereIsIt catalog", action_name="win.import",
+        self.import_btn = labeled_button("gatalog-import-symbolic", "Import WhereIsIt catalog", action_name="win.import",
                                          tooltip_text="Convert WhereIsIt .ctf catalogs (Ctrl+I)")
         self.stop_btn = labeled_button(None, "Stop", spinner=True, action_name="win.stop", tooltip_text="Stop")
         self.stop_btn.get_style_context().add_class("destructive-action")
@@ -211,7 +211,7 @@ class Window(Gtk.ApplicationWindow):
         actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
         for icon, text, action in (("document-new-symbolic", "New catalog", "win.new"),
                                    ("document-open-symbolic", "Open catalog", "win.open"),
-                                   ("document-import-symbolic", "Import WhereIsIt catalog", "win.import")):
+                                   ("gatalog-import-symbolic", "Import WhereIsIt catalog", "win.import")):
             b = labeled_button(icon, text, action_name=action)
             b.get_style_context().add_class("start-action")
             actions.pack_start(b, False, False, 0)
@@ -1246,6 +1246,7 @@ class App(Gtk.Application):
     def do_startup(self):
         Gtk.Application.do_startup(self)
         Gtk.Window.set_default_icon_from_file(ICON_FILE)
+        Gtk.IconTheme.get_default().append_search_path(ICON_DIR)   # our own symbolic icons (hicolor layout)
 
     def do_activate(self):
         (self.props.active_window or Window(self)).present()
