@@ -95,7 +95,6 @@ class Window(Gtk.ApplicationWindow):
         self.progress.hide()
         self.stop_btn.hide()
         self.scan_btn.set_no_show_all(True)
-        self.open_btn.set_no_show_all(True)
         self.update_ui()
         for path in list(self.prefs.open_catalogs):
             if os.path.exists(path):
@@ -128,14 +127,18 @@ class Window(Gtk.ApplicationWindow):
         self.scan_btn = labeled_button("drive-optical-symbolic", "Scan", action_name="win.scan",
                                        tooltip_text="Scan the selected drive or folder into a catalog (Ctrl+R)")
         self.scan_btn.get_style_context().add_class("scan-button")
+        self.new_btn = labeled_button("document-new-symbolic", "New catalog", action_name="win.new",
+                                      tooltip_text="Create an empty catalog (Ctrl+N)")
         self.open_btn = labeled_button("document-open-symbolic", "Open catalog", action_name="win.open",
                                        tooltip_text="Open a catalog file (Ctrl+O)")
+        self.import_btn = labeled_button("document-import-symbolic", "Import WhereIsIt catalog", action_name="win.import",
+                                         tooltip_text="Convert WhereIsIt .ctf catalogs (Ctrl+I)")
         self.stop_btn = labeled_button(None, "Stop", spinner=True, action_name="win.stop", tooltip_text="Stop")
         self.stop_btn.get_style_context().add_class("destructive-action")
         self.stop_btn.set_no_show_all(True)
         self.gear = Gtk.MenuButton(popover=self._build_settings_popover(), tooltip_text="Settings")
         self.gear.set_image(Gtk.Image.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON))
-        for w in (self.scan_btn, self.open_btn, self.stop_btn, self.gear):
+        for w in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn, self.stop_btn, self.gear):
             hb.pack_start(w)
         menu = Gio.Menu()
         for text, action in (("New catalog…", "win.new"), ("Open catalog…", "win.open"),
@@ -186,21 +189,14 @@ class Window(Gtk.ApplicationWindow):
         return combo
 
     def _build_ready_page(self):
-        """Start screen: what the app does (catalog discs, browse them offline) and how to begin: create, open or
-        import a catalog, or reopen a recent one. Scanning needs an open catalog, so Scan appears after that."""
+        """Start screen: what the app does and the recent catalogs. New / Open / Import are in the header bar;
+        Scanning needs an open catalog, so Scan appears there after one is open."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, halign=Gtk.Align.CENTER,
                       valign=Gtk.Align.CENTER)
         title = Gtk.Label()
         title.set_markup('<span size="xx-large" weight="bold">Your disc catalogs</span>')
         sub = Gtk.Label(label="Scan CDs, DVDs and Blu-rays once, then browse and search them without the discs.")
         sub.get_style_context().add_class("dim-label")
-        actions = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
-        for icon, text, action in (("document-new-symbolic", "New catalog", "win.new"),
-                                   ("document-open-symbolic", "Open catalog", "win.open"),
-                                   ("document-import-symbolic", "Import WhereIsIt catalog", "win.import")):
-            b = labeled_button(icon, text, action_name=action)
-            b.get_style_context().add_class("start-action")
-            actions.pack_start(b, False, False, 0)
         self.ready_hint = Gtk.Label(no_show_all=True)
         self.ready_hint.get_style_context().add_class("dim-label")
         self.recent_title = Gtk.Label(xalign=0, no_show_all=True)
@@ -212,7 +208,7 @@ class Window(Gtk.ApplicationWindow):
         recent.set_size_request(460, -1)
         recent.pack_start(self.recent_title, False, False, 0)
         recent.pack_start(self.recent_list, False, False, 0)
-        for w in (StartIcon(), title, sub, actions, self.ready_hint, recent):
+        for w in (StartIcon(), title, sub, self.ready_hint, recent):
             box.pack_start(w, False, False, 0)
         self.ready_box = box
         return box
@@ -1088,7 +1084,8 @@ class Window(Gtk.ApplicationWindow):
         self.ready_box.set_sensitive(not busy)
         self.stop_btn.set_visible(busy)
         self.scan_btn.set_sensitive(not busy)
-        self.open_btn.set_sensitive(not busy)
+        for b in (self.new_btn, self.open_btn, self.import_btn):
+            b.set_sensitive(not busy)
         self.progress.set_visible(busy)
         self.ready_hint.set_visible(busy)
         if busy:
@@ -1133,7 +1130,6 @@ class Window(Gtk.ApplicationWindow):
         has = bool(self.cats)
         self.stack.set_visible_child_name("browser" if has else "ready")
         self.scan_btn.set_visible(has)
-        self.open_btn.set_visible(has)
         if not has:
             self.refresh_recent()
         if has:
