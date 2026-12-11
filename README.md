@@ -32,13 +32,15 @@ them unless created with `--system-site-packages`).
 Gatalog opens on a start screen with the ways to begin: **New catalog**, **Open catalog**, **Import WhereIsIt
 catalog**, and a list of recently opened catalogs. Once a catalog is open, **Scan** appears in the header bar: pick an
 optical drive (or *Choose folder…*) in the selector at the bottom of the sidebar and press Scan. You name the disc, and
-its folders, files and thumbnails of images are added to the catalog. The gear holds the settings: whether to make
+its folders, files and thumbnails of images are added to the catalog. **Preferences** (hamburger menu, Ctrl+,) holds whether to make
 thumbnails, their size, and the text encoding used for imported catalogs.
 
 Once a catalog is open the window is a file browser. The left side is a tree of the open catalogs: each catalog
 holds its discs (grouped if the catalog had groups), and each disc its folders. The right side shows the
 selected folder as icons (with thumbnails) or as a list.
 
+- **Save** (the arrow button, Ctrl+S) writes a consistent copy of the open catalog to another file. Changes are
+  stored in the catalog file as you make them, so this is for backups and copies.
 - **Catalogs** are single files (`*.gatalog`, SQLite). *New catalog…*, *Open catalog…* and *Close catalog* are in
   the menu; several catalogs can be open at once.
 - **Import WhereIsIt catalog…** converts `.ctf` (and `.bak`) files. Pick one or more, then the folder to save the
@@ -48,7 +50,7 @@ selected folder as icons (with thumbnails) or as a list.
   a file's size, date, text notes (image size, tags) and thumbnail.
 - *Remove disc from catalog…* deletes only the catalog entry, never anything on a disc.
 
-Keys: Ctrl+R scan, Ctrl+O open, Ctrl+I import, Ctrl+F search, Alt+Left/Right/Up navigate, F5 look for drives.
+Keys: Ctrl+R scan, Ctrl+N new, Ctrl+O open, Ctrl+I import, Ctrl+S save a copy, Ctrl+F search, Alt+Left/Right/Up navigate, F5 look for drives.
 
 ## Notes
 

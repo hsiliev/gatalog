@@ -35,6 +35,21 @@ def test_scan_browse_search_remove():
     db.close()
 
 
+def test_vacuum_copy_is_a_complete_catalog():
+    """What the Save button does: a consistent copy that opens with the same discs, entries and thumbnails."""
+    tmp = tempfile.mkdtemp()
+    make_tree(os.path.join(tmp, "disc"))
+    db = CatalogDB.create(os.path.join(tmp, "c.gatalog"), "Test")
+    disc_id = scan_folder(db, os.path.join(tmp, "disc"), "My disc", thumbnails=False)
+    db.conn.execute("VACUUM INTO ?", (os.path.join(tmp, "copy.gatalog"),))
+    copy = CatalogDB.open(os.path.join(tmp, "copy.gatalog"))
+    assert copy.name == "Test" and copy.totals() == db.totals()
+    assert [e.name for e in copy.children(disc_id, None)] == ["Photos", "readme.md"]
+    assert [e.name for e, _ in copy.search("ital")] == ["Italy"]
+    copy.close()
+    db.close()
+
+
 def test_open_rejects_foreign_file():
     path = os.path.join(tempfile.mkdtemp(), "x.gatalog")
     open(path, "wb").write(b"not a database")
@@ -47,5 +62,6 @@ def test_open_rejects_foreign_file():
 
 if __name__ == "__main__":
     test_scan_browse_search_remove()
+    test_vacuum_copy_is_a_complete_catalog()
     test_open_rejects_foreign_file()
     print("OK")

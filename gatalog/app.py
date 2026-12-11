@@ -1,4 +1,4 @@
-"""GTK3 front end. Start screen and header like gInlay (Scan, drive selector, settings gear); once a catalog is
+"""GTK3 front end. Start screen and header like gInlay (Scan, drive selector, preferences in the menu); once a catalog is
 open the window turns into a file browser: open catalogs and their discs/folders in a tree on the left, the
 content of the selected folder on the right (icon or list view, thumbnails where the catalog has them)."""
 from __future__ import annotations
@@ -108,7 +108,7 @@ class Window(Gtk.ApplicationWindow):
         table = (
             ("scan", self.on_scan, "<Primary>r"), ("stop", self.on_stop, None),
             ("new", self.on_new_catalog, "<Primary>n"), ("open", self.on_open, "<Primary>o"),
-            ("import", self.on_import, "<Primary>i"), ("close-catalog", self.on_close_catalog, "<Primary>w"),
+            ("import", self.on_import, "<Primary>i"), ("save", self.on_save, "<Primary>s"), ("preferences", self.on_preferences, "<Primary>comma"), ("close-catalog", self.on_close_catalog, "<Primary>w"),
             ("back", self.go_back, "<Alt>Left"), ("forward", self.go_forward, "<Alt>Right"),
             ("up", self.go_up, "<Alt>Up"), ("find", self.on_find, "<Primary>f"),
             ("properties", self.on_properties, "<Alt>Return"),
@@ -136,23 +136,26 @@ class Window(Gtk.ApplicationWindow):
         self.stop_btn = labeled_button(None, "Stop", spinner=True, action_name="win.stop", tooltip_text="Stop")
         self.stop_btn.get_style_context().add_class("destructive-action")
         self.stop_btn.set_no_show_all(True)
-        self.gear = Gtk.MenuButton(popover=self._build_settings_popover(), tooltip_text="Settings")
-        self.gear.set_image(Gtk.Image.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.BUTTON))
-        for w in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn, self.stop_btn, self.gear):
+        for w in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn, self.stop_btn):
             hb.pack_start(w)
         menu = Gio.Menu()
         for text, action in (("New catalog…", "win.new"), ("Open catalog…", "win.open"),
                              ("Import WhereIsIt catalog…", "win.import"), ("Close catalog", "win.close-catalog"),
-                             ("Quit", "win.quit")):
+                             ("Preferences", "win.preferences"), ("Quit", "win.quit")):
             menu.append(text, action)
         mb = Gtk.MenuButton(menu_model=menu, tooltip_text="Menu")
         mb.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
         hb.pack_end(mb)
+        self.save_btn = Gtk.Button(action_name="win.save", tooltip_text="Save a copy of the catalog… (Ctrl+S)\n"
+                                   "Changes are already stored in the catalog file as you make them.")
+        self.save_btn.set_image(Gtk.Image.new_from_icon_name("document-save-symbolic", Gtk.IconSize.BUTTON))
+        hb.pack_end(self.save_btn)
         return hb
 
-    def _build_settings_popover(self):
-        pop = Gtk.Popover()
-        g = Gtk.Grid(row_spacing=8, column_spacing=10, margin=14)
+    def on_preferences(self):
+        dlg = Gtk.Dialog(title="Preferences", transient_for=self, modal=True)
+        dlg.add_button("Close", Gtk.ResponseType.CLOSE)
+        g = Gtk.Grid(row_spacing=10, column_spacing=12, margin=16)
         self.c_thumbs = Gtk.CheckButton(label="Make a thumbnail of every image when scanning")
         self.c_thumbs.set_active(self.prefs.thumbnails)
         self.s_thumb = Gtk.SpinButton.new_with_range(48, 512, 16)
@@ -168,9 +171,10 @@ class Window(Gtk.ApplicationWindow):
         g.attach(self.combo_cp, 1, 2, 1, 1)
         for w, sig in ((self.c_thumbs, "toggled"), (self.s_thumb, "value-changed"), (self.combo_cp, "changed")):
             w.connect(sig, self.on_settings_changed)
-        g.show_all()
-        pop.add(g)
-        return pop
+        dlg.get_content_area().add(g)
+        dlg.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def on_settings_changed(self, *_):
         self.prefs.thumbnails = self.c_thumbs.get_active()
@@ -860,6 +864,45 @@ class Window(Gtk.ApplicationWindow):
             return None
         return self.open_catalog(path)
 
+    def on_save(self):
+        """Save a consistent copy of the open catalog (SQLite VACUUM INTO: safe while the catalog is in use)."""
+        cat = self.node.cat if self.node is not None else (self.cats[0] if self.cats else None)
+        if cat is None or self.busy:
+            return
+        dlg = self.chooser("Save a copy of the catalog", Gtk.FileChooserAction.SAVE, "Save")
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.set_current_folder(os.path.dirname(cat.path))
+        dlg.set_current_name(os.path.splitext(os.path.basename(cat.path))[0] + " copy.gatalog")
+        dest = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else None
+        dlg.destroy()
+        if not dest:
+            return
+        if not dest.endswith(".gatalog"):
+            dest += ".gatalog"
+        if os.path.abspath(dest) == cat.path:
+            return self.error("Choose a different file: this is the catalog that is open.")
+        self.set_busy(True, f"Saving {os.path.basename(dest)}…")
+
+        def work(_cancel):
+            tmp = dest + ".partial"
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            src = CatalogDB.open(cat.path)
+            try:
+                src.conn.execute("VACUUM INTO ?", (tmp,))
+            finally:
+                src.close()
+            os.replace(tmp, dest)          # replaces an existing file the user agreed to overwrite
+            return dest
+
+        def finished(res, exc):
+            self.set_busy(False)
+            if exc:
+                self.error(f"Could not save: {exc}")
+            else:
+                self.status.set_text(f"Saved {res}")
+        self.run_async(work, finished)
+
     def on_close_catalog(self):
         if self.node is not None:
             self.close_catalog(self.node.cat)
@@ -1084,7 +1127,7 @@ class Window(Gtk.ApplicationWindow):
         self.ready_box.set_sensitive(not busy)
         self.stop_btn.set_visible(busy)
         self.scan_btn.set_sensitive(not busy)
-        for b in (self.new_btn, self.open_btn, self.import_btn):
+        for b in (self.new_btn, self.open_btn, self.import_btn, self.save_btn):
             b.set_sensitive(not busy)
         self.progress.set_visible(busy)
         self.ready_hint.set_visible(busy)
@@ -1134,7 +1177,7 @@ class Window(Gtk.ApplicationWindow):
             self.refresh_recent()
         if has:
             self.apply_view()
-        for name in ("back", "forward", "up", "find", "properties", "close-catalog"):
+        for name in ("back", "forward", "up", "find", "properties", "close-catalog", "save"):
             self.actions[name].set_enabled(has)
 
     def error(self, msg: str):
