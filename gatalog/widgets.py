@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import math
+import os
 
 import gi
 
@@ -33,44 +34,14 @@ def install_css() -> None:
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
-class StartIcon(Gtk.DrawingArea):
-    """Big start-screen glyph: a grey rounded square holding a white frame and a disc."""
-    SIZE = 112
+ICON_FILE = os.path.join(os.path.dirname(__file__), "icons", "org.gatalog.Gatalog.svg")
 
-    def __init__(self):
-        super().__init__()
-        self.set_size_request(self.SIZE, self.SIZE)
-        self.set_halign(Gtk.Align.CENTER)
-        self.connect("draw", self.on_draw)
 
-    def on_draw(self, _w, cr):
-        a = self.get_allocation()
-        u = min(a.width, a.height) / 112.0
-        cr.translate((a.width - 112 * u) / 2, (a.height - 112 * u) / 2)
-        cr.scale(u, u)
-
-        def rounded(x, y, w, h, r):
-            cr.new_sub_path()
-            for cx, cy, a0 in ((x + w - r, y + r, -90), (x + w - r, y + h - r, 0), (x + r, y + h - r, 90), (x + r, y + r, 180)):
-                cr.arc(cx, cy, r, math.radians(a0), math.radians(a0 + 90))
-            cr.close_path()
-
-        rounded(0, 0, 112, 112, 26)
-        cr.set_source_rgb(0.54, 0.54, 0.54)
-        cr.fill()
-        cr.set_source_rgb(1, 1, 1)
-        cr.set_line_width(9)
-        cr.new_path()
-        cr.move_to(20, 52); cr.line_to(20, 28); cr.curve_to(20, 23, 23, 20, 28, 20); cr.line_to(84, 20)
-        cr.curve_to(89, 20, 92, 23, 92, 28); cr.line_to(92, 52)
-        cr.move_to(20, 60); cr.line_to(20, 84); cr.curve_to(20, 89, 23, 92, 28, 92); cr.line_to(84, 92)
-        cr.curve_to(89, 92, 92, 89, 92, 84); cr.line_to(92, 60)
-        cr.stroke()
-        cr.set_line_width(5)
-        cr.arc(56, 56, 22, 0, 2 * math.pi)
-        cr.stroke()
-        cr.arc(56, 56, 6, 0, 2 * math.pi)
-        cr.fill()
+def StartIcon(size: int = 160) -> Gtk.Image:
+    """Big start-screen glyph: the app icon."""
+    img = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(ICON_FILE, size, size))
+    img.set_halign(Gtk.Align.CENTER)
+    return img
 
 
 def labeled_button(icon: str | None, text: str, spinner: bool = False, **props) -> Gtk.Button:

@@ -20,7 +20,7 @@ from .db import CatalogDB, Disc, Entry, delete_catalog_files, new_unsaved_path, 
 from .importer import Cancelled, import_ctf, scan_folder  # noqa: E402
 from .jobs import Cancelled as JobCancelled  # noqa: E402
 from .prefs import Prefs  # noqa: E402
-from .widgets import (StartIcon, file_icon, format_time, human_size, install_css, labeled_button,  # noqa: E402
+from .widgets import (ICON_FILE, StartIcon, file_icon, format_time, human_size, install_css, labeled_button,  # noqa: E402
                       pixbuf_from_bytes, themed_icon)
 
 ICON_PX = 64            # icon view item size
@@ -1233,6 +1233,10 @@ class App(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.gatalog.Gatalog",
                          flags=Gio.ApplicationFlags.HANDLES_OPEN | Gio.ApplicationFlags.NON_UNIQUE)
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        Gtk.Window.set_default_icon_from_file(ICON_FILE)
 
     def do_activate(self):
         (self.props.active_window or Window(self)).present()
