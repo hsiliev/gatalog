@@ -11,7 +11,7 @@ find "$R" -name __pycache__ -prune -exec rm -rf {} +
 printf '#!/bin/sh\nexec /usr/bin/python3 /usr/lib/gatalog/main.py "$@"\n' > "$R/usr/bin/gatalog"
 chmod 755 "$R/usr/bin/gatalog"
 mkdir -p "$R/usr/share/doc/gatalog"; cp LICENSE "$R/usr/share/doc/gatalog/copyright"
-cp gatalog/icons/org.gatalog.Gatalog.svg "$R/usr/share/icons/hicolor/scalable/apps/"
+cp gatalog/icons/org.gatalog.Gatalog.svg gatalog/icons/gatalog-ctf.svg "$R/usr/share/icons/hicolor/scalable/apps/"
 cp packaging/org.gatalog.Gatalog.desktop "$R/usr/share/applications/"
 cp packaging/org.gatalog.Gatalog.xml "$R/usr/share/mime/packages/"
 sed "s/@VERSION@/$V/" packaging/control > "$R/DEBIAN/control"
