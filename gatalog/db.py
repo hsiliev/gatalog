@@ -203,7 +203,7 @@ class CatalogDB:
     @staticmethod
     def _tune(db: 'CatalogDB') -> 'CatalogDB':
         db.conn.execute('PRAGMA foreign_keys = ON')
-        db.conn.execute('PRAGMA journal_mode = WAL')
+        db.conn.execute('PRAGMA journal_mode = DELETE')     # one file; a journal exists only during a write (also converts older WAL catalogs)
         db.conn.execute('PRAGMA synchronous = NORMAL')
         return db
 
