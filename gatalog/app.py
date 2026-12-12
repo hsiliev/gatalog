@@ -39,6 +39,7 @@ class Cat:
     def __init__(self, path: str, db: CatalogDB, saved: bool = True):
         self.path, self.db = path, db
         self.saved = saved            # False: lives in a temporary file until the user saves it
+        self.source_dir: str | None = None    # folder of the .ctf an imported catalog came from (Save starts there)
 
     @property
     def name(self) -> str:
@@ -930,7 +931,8 @@ class Window(Gtk.ApplicationWindow):
         dlg = self.chooser("Save catalog" if not cat.saved else "Save a copy of the catalog", Gtk.FileChooserAction.SAVE, "Save")
         dlg.set_do_overwrite_confirmation(True)
         saved = [c.path for c in self.cats if c.saved]
-        dlg.set_current_folder(os.path.dirname(saved[0]) if saved else os.path.expanduser("~"))
+        dlg.set_current_folder(cat.source_dir if cat.source_dir and os.path.isdir(cat.source_dir)
+                               else os.path.dirname(saved[0]) if saved else os.path.expanduser("~"))
         dlg.set_current_name(cat.name + (".gatalog" if not cat.saved else " copy.gatalog"))
         dest = dlg.get_filename() if dlg.run() == Gtk.ResponseType.OK else None
         dlg.destroy()
@@ -1070,8 +1072,10 @@ class Window(Gtk.ApplicationWindow):
             if exc:
                 self.error(f"Import failed: {exc}")
                 return
-            for out in res:
-                self.open_catalog(out, unsaved=True)
+            for (src, _), out in zip(jobs, res):
+                cat = self.open_catalog(out, unsaved=True)
+                if cat is not None:
+                    cat.source_dir = os.path.dirname(os.path.abspath(src))
         self.run_async(work, finished)
 
     # ------------------------------------------------------------------ scan
