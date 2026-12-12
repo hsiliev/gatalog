@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import Iterable, Iterator
 
 APP_ID = 0x47414C47          # "GALG"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 1          # file format version, in PRAGMA user_version; bump on any layout change
+#   1: first format (thumbnails carry a mime type: imported ones JPEG, scanned ones WebP)
 
 SCHEMA = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -189,6 +190,11 @@ class CatalogDB:
         if app_id != APP_ID:
             conn.close()
             raise ValueError(f'{path} is not a Gatalog catalog')
+        version = conn.execute('PRAGMA user_version').fetchone()[0]
+        if version != SCHEMA_VERSION:
+            conn.close()
+            raise ValueError(f'{path} uses catalog format {version}, this Gatalog reads format {SCHEMA_VERSION}'
+                             + (' (it was made by a newer Gatalog)' if version > SCHEMA_VERSION else ''))
         return cls._tune(cls(path, conn))
 
     @staticmethod
