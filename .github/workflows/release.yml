@@ -1,7 +1,8 @@
 name: release
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -12,12 +13,14 @@ jobs:
       - name: Build .deb
         run: |
           sudo apt-get update && sudo apt-get install -y fakeroot
-          packaging/build-deb.sh "${{ github.event.release.tag_name }}"
+          packaging/build-deb.sh "${{ github.ref_name }}"
       - name: Check package
         run: |
           dpkg-deb -I build/*.deb
           dpkg-deb -c build/*.deb
-      - name: Attach to release
+      - name: Create release and attach the package
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" build/*.deb --clobber
+        run: |
+          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || gh release create "${{ github.ref_name }}" --verify-tag --generate-notes --title "${{ github.ref_name }}"
+          gh release upload "${{ github.ref_name }}" build/*.deb --clobber
