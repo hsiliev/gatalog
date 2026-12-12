@@ -116,8 +116,8 @@ def _import_disc(db: CatalogDB, d: Disc, cancel):
 IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'}
 
 
-def make_thumbnail(path: str, size: int = 160, quality: int = 80) -> tuple[bytes, int, int] | None:
-    """JPEG thumbnail of an image file via GdkPixbuf (decodes at reduced size where the format allows)."""
+def make_thumbnail(path: str, size: int = 160, quality: int = 70) -> tuple[bytes, int, int] | None:
+    """WebP thumbnail of an image file via GdkPixbuf (decodes at reduced size where the format allows)."""
     try:
         import gi
         gi.require_version('GdkPixbuf', '2.0')
@@ -126,7 +126,7 @@ def make_thumbnail(path: str, size: int = 160, quality: int = 80) -> tuple[bytes
         if pb.get_has_alpha():
             pb = pb.composite_color_simple(pb.get_width(), pb.get_height(), GdkPixbuf.InterpType.BILINEAR,
                                            255, 8, 0xFFFFFF, 0xFFFFFF)
-        ok, data = pb.save_to_bufferv('jpeg', ['quality'], [str(quality)])
+        ok, data = pb.save_to_bufferv('webp', ['quality'], [str(quality)])
         return (bytes(data), pb.get_width(), pb.get_height()) if ok else None
     except Exception:       # noqa: BLE001 - unreadable or unsupported image: no thumbnail
         return None
@@ -171,7 +171,7 @@ def scan_folder(db: CatalogDB, root: str, name: str, label: str = '', fs: str = 
                     if thumbnails and ext in IMAGE_EXTS:
                         t = make_thumbnail(it.path, thumb_size)
                         if t:
-                            thumbs.append((eid, t[0]))
+                            thumbs.append((eid, t[0], 'image/webp', t[1], t[2]))
                             info, has = f'{t[1]} x {t[2]} (thumbnail)', 1
                     rows.append((eid, disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime), st.st_mode, ext,
                                  None, has))

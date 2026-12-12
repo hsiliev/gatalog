@@ -235,11 +235,15 @@ class CatalogDB:
         """rows: (id, disc_id, parent_id, name, is_dir, size, mtime, attr, ext, info, has_thumb)"""
         self.conn.executemany('INSERT INTO entry VALUES (?,?,?,?,?,?,?,?,?,?,?)', rows)
 
-    def add_thumbs(self, disc_id: int, rows: Iterable[tuple[int, bytes]]):
+    def add_thumbs(self, disc_id: int, rows: Iterable[tuple]):
+        """rows: (entry_id, data) for JPEGs taken as they are (imported ones), or (entry_id, data, mime, w, h)."""
         out = []
-        for entry_id, data in rows:
-            w, h = jpeg_size(data) or (None, None)
-            out.append((entry_id, 'image/jpeg', w, h, data))
+        for row in rows:
+            if len(row) == 2:
+                w, h = jpeg_size(row[1]) or (None, None)
+                out.append((row[0], 'image/jpeg', w, h, row[1]))
+            else:
+                out.append((row[0], row[2], row[3], row[4], row[1]))
         self.conn.executemany(f'INSERT INTO {thumb_table(disc_id)} VALUES (?,?,?,?,?)', out)
 
     def finish_disc(self, disc_id: int):
