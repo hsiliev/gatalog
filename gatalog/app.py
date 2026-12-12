@@ -1249,8 +1249,9 @@ class Window(Gtk.ApplicationWindow):
     def update_ui(self):
         has = bool(self.cats)
         self.stack.set_visible_child_name("browser" if has else "ready")
-        for b in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn):
-            b.set_visible(has)          # on the start page the same actions are in the page body
+        self.scan_btn.set_visible(has)
+        for b in (self.new_btn, self.open_btn, self.import_btn):
+            b.set_visible(False)        # on the start page they are in the page body, otherwise in the menu
         if not has:
             self.refresh_recent()
         if has:
