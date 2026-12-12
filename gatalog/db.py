@@ -12,6 +12,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
+PAGE_SIZE = 1024             # thumbnails are ~5 KB blobs: small pages waste the least space in their overflow chains
 APP_ID = 0x47414C47          # "GALG"
 SCHEMA_VERSION = 1          # file format version, in PRAGMA user_version; bump on any layout change
 #   1: first format (thumbnails carry a mime type: imported ones JPEG, scanned ones WebP)
@@ -149,6 +150,7 @@ def write_copy(src_path: str, dest: str) -> None:
         os.remove(tmp)
     src = sqlite3.connect(src_path)
     try:
+        src.execute(f'PRAGMA page_size = {PAGE_SIZE}')      # saving also rewrites older catalogs with this page size
         src.execute("VACUUM INTO ?", (tmp,))
     finally:
         src.close()
@@ -170,6 +172,7 @@ class CatalogDB:
         if os.path.exists(path):
             raise FileExistsError(path)
         conn = sqlite3.connect(path)
+        conn.execute(f'PRAGMA page_size = {PAGE_SIZE}')       # must precede the first table, like auto_vacuum
         conn.execute('PRAGMA auto_vacuum = INCREMENTAL')      # must precede the first table
         conn.executescript(SCHEMA)
         conn.execute(FTS)
