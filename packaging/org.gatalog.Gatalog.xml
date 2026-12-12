@@ -7,4 +7,8 @@
     <sub-class-of type="application/vnd.sqlite3"/>
     <glob pattern="*.gatalog" weight="80"/>
   </mime-type>
+  <mime-type type="application/x-whereisit-catalog">
+    <comment>WhereIsIt catalog</comment>
+    <glob pattern="*.ctf"/>
+  </mime-type>
 </mime-info>

@@ -6,4 +6,4 @@ Exec=gatalog %F
 Icon=org.gatalog.Gatalog
 Terminal=false
 Categories=Utility;FileTools;
-MimeType=application/x-gatalog;
+MimeType=application/x-gatalog;application/x-whereisit-catalog;
