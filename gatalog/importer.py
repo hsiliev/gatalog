@@ -46,7 +46,9 @@ def import_ctf(ctf_path: str, db_path: str, codepage: str = 'cp1251', progress: 
     db = None
     try:
         with CtfCatalog(ctf_path, codepage) as cat:
-            db = CatalogDB.create(tmp, cat.name)
+            # the name is the file's, as the user knows it; the name stored inside the .ctf can be shorter
+            db = CatalogDB.create(tmp, os.path.splitext(os.path.basename(ctf_path))[0] or cat.name)
+            db.set_meta('ctf_name', cat.name)
             db.set_meta('source', 'ctf')
             db.set_meta('source_file', os.path.basename(ctf_path))
             db.set_meta('imported_at', str(int(time.time())))
