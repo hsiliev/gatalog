@@ -407,6 +407,8 @@ class CtfCatalog:
         self.close()
 
     def _text(self, raw: bytes) -> str:
+        if raw.startswith(b'\xef\xbb\xbf'):          # some names are stored as UTF-8 with a BOM, the rest in the code page
+            return raw[3:].decode('utf-8', errors='replace')
         return raw.decode(self.codepage, errors='replace')
 
     def _parse_header(self):
