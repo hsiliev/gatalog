@@ -804,9 +804,29 @@ class Window(Gtk.ApplicationWindow):
         if n.kind == "disc":
             add("Remove disc from catalog…", lambda: self.remove_disc(n))
         if n.kind == "catalog":
+            add("Rename catalog…", lambda: self.rename_catalog(n.cat))
             add("Close catalog", lambda: self.close_catalog(n.cat))
         menu.show_all()
         menu.popup_at_pointer(ev)
+
+    def rename_catalog(self, cat: Cat):
+        dlg = Gtk.Dialog(title="Rename catalog", transient_for=self, modal=True)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Rename", Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        entry = Gtk.Entry(text=cat.name, activates_default=True, width_chars=36, margin=12)
+        dlg.get_content_area().add(entry)
+        dlg.show_all()
+        ok = dlg.run() == Gtk.ResponseType.OK
+        name = entry.get_text().strip()
+        dlg.destroy()
+        if not ok or not name or name == cat.name:
+            return
+        cat.db.set_meta("name", name)
+        row = self.cat_row(cat)
+        if row is not None:
+            self.tree_store[row][0] = cat.label
+        self.update_pathbar()
+        self.update_status()
 
     def on_properties(self):
         sel = self.selected_nodes()
