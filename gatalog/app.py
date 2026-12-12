@@ -301,6 +301,11 @@ class Window(Gtk.ApplicationWindow):
         path_scroll = Gtk.ScrolledWindow(vscrollbar_policy=Gtk.PolicyType.NEVER, hscrollbar_policy=Gtk.PolicyType.EXTERNAL)
         path_scroll.add(self.pathbar)
         tb.pack_start(path_scroll, True, True, 0)
+        self.target_btn = Gtk.Button(image=Gtk.Image.new_from_icon_name("find-location-symbolic", Gtk.IconSize.BUTTON),
+                                     tooltip_text="Show the selected item in its folder", no_show_all=True,
+                                     sensitive=False)
+        self.target_btn.connect("clicked", self.on_target)
+        tb.pack_start(self.target_btn, False, False, 0)
         self.search = Gtk.SearchEntry(placeholder_text="Search names in open catalogs", width_chars=26)
         self.search.connect("search-changed", self.on_search_changed)
         self.search.connect("stop-search", self.on_search_stop)
@@ -503,6 +508,7 @@ class Window(Gtk.ApplicationWindow):
         self.search.handler_block_by_func(self.on_search_changed)
         self.search.set_text("")
         self.search.handler_unblock_by_func(self.on_search_changed)
+        self.target_btn.hide()
         self.fill_content(self.rows_for(node))
         self.update_pathbar()
         self.update_ui()
@@ -620,6 +626,15 @@ class Window(Gtk.ApplicationWindow):
 
     def on_content_selection(self, *_):
         self.update_status()
+        self.target_btn.set_sensitive(bool(self.search.get_text().strip()) and bool(self.selected_nodes()))
+
+    def on_target(self, *_):
+        sel = self.selected_nodes()
+        if not sel:
+            return
+        p = self.parent_of(sel[0])
+        if p is not None:
+            self.reveal(p)
 
     def on_icon_activated(self, _v, path):
         self.activate(self.store[path][6])
@@ -675,6 +690,8 @@ class Window(Gtk.ApplicationWindow):
 
     def on_search_changed(self, entry):
         text = entry.get_text().strip()
+        self.target_btn.set_visible(bool(text))
+        self.target_btn.set_sensitive(False)
         if not text:
             if self.node is not None:
                 self.fill_content(self.rows_for(self.node))
@@ -682,13 +699,14 @@ class Window(Gtk.ApplicationWindow):
         nodes: list[Node] = []
         for cat in self.cats:
             for e, disc_name in cat.db.search(text, 300):
-                nodes.append(Node("dir" if e.is_dir else "file", cat, e.disc_id, e.id, None, e.name, e,
+                nodes.append(Node("dir" if e.is_dir else "file", cat, e.disc_id, e.id, cat.db.disc(e.disc_id).grp, e.name, e,
                                   note=f"{cat.name} / {disc_name}"))
         self.fill_content(nodes)
         self.status.set_text(f"{len(nodes)} matches" + (" (first 300 per catalog)" if len(nodes) >= 300 else ""))
 
     def on_search_stop(self, *_):
         self.search.set_text("")
+        self.target_btn.hide()
         self.iconview.grab_focus()
 
     # ------------------------------------------------------------------ navigation
