@@ -9,6 +9,8 @@
   </mime-type>
   <mime-type type="application/x-whereisit-catalog">
     <comment>WhereIsIt catalog</comment>
+    <icon name="org.gatalog.Gatalog"/>
+    <generic-icon name="org.gatalog.Gatalog"/>
     <glob pattern="*.ctf"/>
   </mime-type>
 </mime-info>
