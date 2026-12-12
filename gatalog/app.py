@@ -148,9 +148,14 @@ class Window(Gtk.ApplicationWindow):
         menu = Gio.Menu()
         for text, action in (("New catalog…", "win.new"), ("Open catalog…", "win.open"),
                              ("Import WhereIsIt catalog…", "win.import"), ("Save a copy…", "win.save-as"),
-                             ("Close catalog", "win.close-catalog"),
-                             ("Preferences", "win.preferences"), ("Quit", "win.quit")):
+                             ("Close catalog", "win.close-catalog")):
             menu.append(text, action)
+        tail = Gio.Menu()
+        tail.append("Preferences", "win.preferences")
+        menu.append_section(None, tail)
+        tail = Gio.Menu()
+        tail.append("Quit", "win.quit")
+        menu.append_section(None, tail)
         mb = Gtk.MenuButton(menu_model=menu, tooltip_text="Menu")
         mb.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
         hb.pack_end(mb)
