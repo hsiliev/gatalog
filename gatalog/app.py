@@ -1050,7 +1050,8 @@ class Window(Gtk.ApplicationWindow):
         self.fwd_stack.clear()
         self.store.clear()
         if self.cats:
-            self.reveal(Node("catalog", self.cats[0]))
+            # not just reveal(): when that row is already selected the tree emits no change, and no node would be shown
+            self.reveal_no_push(Node("catalog", self.cats[0]))
         self.update_ui()
 
     # ------------------------------------------------------------------ import
