@@ -3,6 +3,7 @@
 Offline catalog of your CDs, DVDs and Blu-rays for Linux (GTK3 + Cairo). Scan a disc or folder once, then
 browse and search what is on every disc without inserting it. Imports [WhereIsIt](https://www.whereisit-soft.com/)
 (`.ctf`) catalogs, including their thumbnails.
+Gatalog is an independent project, not affiliated with or endorsed by the makers of WhereIsIt.
 
 > **Vibe-coded:** this app was built almost entirely by prompting an AI coding assistant (Claude Code), with a
 > human steering and testing, not hand-written line by line. Expect rough edges, and review the code before
