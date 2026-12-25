@@ -146,6 +146,14 @@ class Window(Gtk.ApplicationWindow):
         self.stop_btn.set_no_show_all(True)
         for w in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn, self.stop_btn):
             hb.pack_start(w)
+        hb.pack_end(self._build_menu_button())
+        self.save_btn = Gtk.Button(action_name="win.save", tooltip_text="Save the catalog (Ctrl+S)\n"
+                                   "New and imported catalogs stay in a temporary file until saved.")
+        self.save_btn.set_image(Gtk.Image.new_from_icon_name("document-save-symbolic", Gtk.IconSize.BUTTON))
+        hb.pack_end(self.save_btn)
+        return hb
+
+    def _build_menu_button(self):
         menu = Gio.Menu()
         for text, action in (("New…", "win.new"), ("Open…", "win.open"), ("Import from WhereIsIt…", "win.import"),
                              ("Save…", "win.save-as"), ("Close", "win.close-catalog")):
@@ -158,12 +166,7 @@ class Window(Gtk.ApplicationWindow):
         menu.append_section(None, tail)
         mb = Gtk.MenuButton(menu_model=menu, tooltip_text="Menu")
         mb.set_image(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
-        hb.pack_end(mb)
-        self.save_btn = Gtk.Button(action_name="win.save", tooltip_text="Save the catalog (Ctrl+S)\n"
-                                   "New and imported catalogs stay in a temporary file until saved.")
-        self.save_btn.set_image(Gtk.Image.new_from_icon_name("document-save-symbolic", Gtk.IconSize.BUTTON))
-        hb.pack_end(self.save_btn)
-        return hb
+        return mb
 
     def on_preferences(self):
         dlg = Gtk.Dialog(title="Preferences", transient_for=self, modal=True)
