@@ -147,9 +147,8 @@ class Window(Gtk.ApplicationWindow):
         for w in (self.scan_btn, self.new_btn, self.open_btn, self.import_btn, self.stop_btn):
             hb.pack_start(w)
         menu = Gio.Menu()
-        for text, action in (("New catalog…", "win.new"), ("Open catalog…", "win.open"),
-                             ("Import WhereIsIt catalog…", "win.import"), ("Save a copy…", "win.save-as"),
-                             ("Close catalog", "win.close-catalog")):
+        for text, action in (("New…", "win.new"), ("Open…", "win.open"), ("Import from WhereIsIt…", "win.import"),
+                             ("Save…", "win.save-as"), ("Close", "win.close-catalog")):
             menu.append(text, action)
         tail = Gio.Menu()
         tail.append("Preferences", "win.preferences")

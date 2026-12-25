@@ -42,18 +42,18 @@ selected folder as icons (with thumbnails) or as a list.
 
 - **New** and **imported** catalogs are kept in a temporary file, marked “(unsaved)”, until you press **Save**
   (the arrow button, Ctrl+S), which asks where to put the file. Closing an unsaved catalog asks whether to save it.
-  **Save a copy…** (hamburger menu, Ctrl+Shift+S) writes a backup of any catalog. Changes to a saved catalog are
+  **Save…** (hamburger menu, Ctrl+Shift+S) writes a backup copy of a catalog that is already saved. Changes to a saved catalog are
   stored in its file as you make them.
-- **Catalogs** are single files (`*.gatalog`, SQLite). *New catalog…*, *Open catalog…* and *Close catalog* are in
-  the menu; several catalogs can be open at once.
-- **Import WhereIsIt catalog…** converts `.ctf` (and `.bak`) files. Pick one or more, then the folder to save the
+- **Catalogs** are single files (`*.gatalog`, SQLite). *New…*, *Open…* and *Close* are in the
+  menu; several catalogs can be open at once.
+- **Import from WhereIsIt…** (in the menu) converts `.ctf` (and `.bak`) files. Pick one or more, then the folder to save the
   new `.gatalog` files in. WhereIsIt's own thumbnails are kept. The `.ctf` is only read, never changed.
 - **Search** (Ctrl+F) finds files and folders by any part of their name across all open catalogs.
 - **Properties** (right click, or Alt+Enter) shows a disc's label, file system, scan date, size and file count, and
   a file's size, date, text notes (image size, tags) and thumbnail.
 - *Remove disc from catalog…* deletes only the catalog entry, never anything on a disc.
 
-Keys: Ctrl+R scan, Ctrl+N new, Ctrl+O open, Ctrl+I import, Ctrl+S save a copy, Ctrl+F search, Alt+Left/Right/Up navigate, F5 look for drives.
+Keys: Ctrl+R scan, Ctrl+N new, Ctrl+O open, Ctrl+I import, Ctrl+S save, Ctrl+Shift+S save a copy, Ctrl+F search, Alt+Left/Right/Up navigate, F5 look for drives.
 
 ## Notes
 
