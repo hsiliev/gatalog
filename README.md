@@ -1,6 +1,6 @@
 # Gatalog
 
-Offline catalog of your CDs, DVDs and Blu-rays for Linux (GTK3 + Cairo). Scan a disc or folder once, then
+Offline catalog of your CDs, DVDs and Blu-rays for Linux (GTK 4). Scan a disc or folder once, then
 browse and search what is on every disc without inserting it. Imports [WhereIsIt](https://www.whereisit-soft.com/)
 (`.ctf`) catalogs, including their thumbnails.
 Gatalog is an independent project, not affiliated with or endorsed by the makers of WhereIsIt.
@@ -25,12 +25,12 @@ Build it yourself with `packaging/build-deb.sh <version>`.
 
     ./main.py [catalog.gatalog | catalog.ctf ...]
 
-Needs the system packages `python3-gi`, `python3-gi-cairo`, `gir1.2-gtk-3.0` (the project `.venv` cannot see
-them unless created with `--system-site-packages`).
+Needs GTK 4.12 or newer and the system packages `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-gdkpixbuf-2.0`, `webp-pixbuf-loader` (the project
+`.venv` cannot see them unless created with `--system-site-packages`).
 
 ## How it works
 
-Gatalog opens on a start screen with the ways to begin (they move to the header bar once a catalog is open): **New catalog**, **Open catalog**, **Import WhereIsIt
+Gatalog opens on a start screen with the ways to begin (once a catalog is open they are in the hamburger menu): **New catalog**, **Open catalog**, **Import WhereIsIt
 catalog**, and a list of recently opened catalogs. Once a catalog is open, **Scan** appears in the header bar: pick an
 optical drive (or *Choose folder…*) in the selector at the bottom of the sidebar and press Scan. You name the disc, and
 its folders, files and thumbnails of images are added to the catalog. **Preferences** (hamburger menu, Ctrl+,) holds whether to make
@@ -65,8 +65,13 @@ Keys: Ctrl+R scan, Ctrl+N new, Ctrl+O open, Ctrl+I import, Ctrl+S save, Ctrl+Shi
 ## Development checks
 
     PYTHONPATH=. /usr/bin/python3 tests/test_db.py            # store and folder scan
+    PYTHONPATH=. /usr/bin/python3 tests/test_model.py         # what the window shows, without widgets
+    PYTHONPATH=. xvfb-run -a /usr/bin/python3 tests/test_app.py      # the window (also test_dialogs.py)
     PYTHONPATH=. /usr/bin/python3 tests/test_ctf.py a.CTF ... # reader check on real catalogs
     PYTHONPATH=. /usr/bin/python3 tests/test_import.py a.CTF  # import and count
+
+The last two need a display. Without `xvfb-run`, use GTK's own headless one: start `gtk4-broadwayd :7` and set
+`GDK_BACKEND=broadway BROADWAY_DISPLAY=:7`.
 
 ## License
 

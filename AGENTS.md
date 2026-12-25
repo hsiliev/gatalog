@@ -6,15 +6,16 @@ Guidance for an AI coding agent continuing this project.
 The goal is an app that **imports WhereIsIt catalog files (`.ctf`, "Catalog 3.00")** into the app's
 **own storage format** (single-file SQLite; see "Own storage format" below). The user does **not** need to write `.ctf`
 files. The importer is **done and validated** (35 real catalogs parse with no mismatch). The app is
-**Python 3 + GTK 3 + Cairo** for Linux Mint Cinnamon, laid out like the user's sibling project `../gInlay`.
+**Python 3 + GTK 4** (4.12 or newer, no libadwaita) for Linux Mint Cinnamon, laid out like the user's sibling project `../gInlay`.
 
 ## Layout
 - `sample/` was **deleted by the user's request** (it held their catalogs). Tests that use
   `sample/` (`tests/test_ctf.py`, `tests/test_import.py`) need catalogs to be copied back in or passed as arguments.
-- `gatalog/`: the app (`ctf.py` reader, `db.py` SQLite store, `importer.py`, `app.py` GTK3 UI). `main.py` starts it.
+- `gatalog/`: the app (`ctf.py` reader, `db.py` SQLite store, `importer.py`; the UI is `app.py` (window), `sidebar.py`, `content.py`,
+  `dialogs.py`, `widgets.py`, and `model.py`, which works out what they show and has no widgets). `main.py` starts it.
   `packaging/build-deb.sh` builds the .deb.
 - `main.py`: the entry point (`./main.py [catalog.gatalog | file.CTF ...]`). `tests/`: plain scripts, run each with
-  `PYTHONPATH=. /usr/bin/python3 tests/test_x.py`; `.github/workflows/` runs them and builds the .deb on release.
+  `PYTHONPATH=. /usr/bin/python3 tests/test_x.py` (`test_app.py` and `test_dialogs.py` need a display, see README); `.github/workflows/` runs them and builds the .deb on release.
 
 ## Ground rules
 - **Do not modify `sample/`.**
