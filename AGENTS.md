@@ -81,3 +81,8 @@ generated data before committing. Do not hash file contents (reading 100 GB per 
 Run `tests/test_app.py`, `tests/test_dialogs.py` and any trial launch of the app **headless**: windows on the
 real desktop obstruct the user's work. Start `gtk4-broadwayd :7` in the background, run with
 `GDK_BACKEND=broadway BROADWAY_DISPLAY=:7`, then stop that `gtk4-broadwayd`. (`xvfb-run` works too where installed.)
+CI runs the tests in the C locale, which orders text differently from a desktop locale. Run them with
+`LC_ALL=C` as well before pushing.
+
+## How to write code here
+Prefer `/ub-mode` when writing or changing code.
