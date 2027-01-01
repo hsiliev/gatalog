@@ -1,5 +1,6 @@
 """Catalog store and folder scan, checked through the same calls the app makes."""
 import os
+import sqlite3
 import sys
 import tempfile
 
@@ -165,6 +166,60 @@ def test_open_rejects_foreign_file():
     raise AssertionError("opened a non-catalog")
 
 
+def test_a_catalog_without_a_name_goes_by_its_file_name():
+    path = os.path.join(tempfile.mkdtemp(), "shelf.box.gatalog")
+    db = CatalogDB.create(path, "")
+    assert db.name == "shelf.box" and db.get_meta("name") == "shelf.box"
+    db.set_meta("name", "")
+    assert db.name == "shelf.box"
+    db.close()
+
+
+def test_a_catalog_of_a_newer_version_says_so():
+    path = os.path.join(tempfile.mkdtemp(), "c.gatalog")
+    CatalogDB.create(path, "c").close()
+    for version, newer in ((99, True), (0, False)):
+        conn = sqlite3.connect(path)
+        conn.execute(f"PRAGMA user_version={version}")
+        conn.close()
+        try:
+            CatalogDB.open(path)
+        except ValueError as e:
+            assert ("newer Gatalog" in str(e)) == newer
+        else:
+            raise AssertionError("opened another version")
+
+
+def test_unsaved_file_names_are_safe():
+    os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()
+    for stem, start in (("a/b: c_d.e-f", "a_b_ c_d.e-f-"), ("   ", "catalog-")):
+        assert os.path.basename(new_unsaved_path(stem)).startswith(start)
+
+
+def test_scan_details():
+    """What is stored about a scanned disc besides its names."""
+    from gi.repository import GdkPixbuf
+    tmp = tempfile.mkdtemp()
+    root = os.path.join(tmp, "disc")
+    os.makedirs(os.path.join(root, "sub"))
+    GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 320, 200).savev(os.path.join(root, "a.png"), "png",
+                                                                            [], [])
+    os.symlink(os.path.join(root, "sub"), os.path.join(root, "link"))
+    for i in range(100):
+        open(os.path.join(root, "sub", f"{i}.txt"), "wb").close()
+    db = CatalogDB.create(os.path.join(tmp, "c.gatalog"), "Test")
+    said = []
+    disc_id = scan_folder(db, root, "My disc", progress=lambda m, f: said.append((m.split()[0], f)))
+    assert said == [("Scanning", -1), ("Scanning", -1)]                    # every 50 of the 101 files
+    assert db.disc(disc_id).label == "My disc"
+    top = {e.name: e for e in db.children(disc_id, None)}
+    assert not top["link"].is_dir and top["link"].size == os.lstat(os.path.join(root, "link")).st_size
+    row = db.conn.execute(f"SELECT mime, w, h FROM thumb_{disc_id} WHERE entry_id=?", (top["a.png"].id,)).fetchone()
+    assert row == ("image/webp", 160, 100)
+    assert db.thumbnail(disc_id, top["a.png"].id)[8:12] == b"WEBP"
+    db.close()
+
+
 if __name__ == "__main__":
     test_scan_browse_search_remove()
     test_vacuum_copy_is_a_complete_catalog()
@@ -173,4 +228,8 @@ if __name__ == "__main__":
     test_scan_makes_thumbnails_of_whatever_the_loaders_read()
     test_update_adds_only_what_is_missing_and_replace_starts_over()
     test_open_rejects_foreign_file()
+    test_a_catalog_without_a_name_goes_by_its_file_name()
+    test_a_catalog_of_a_newer_version_says_so()
+    test_unsaved_file_names_are_safe()
+    test_scan_details()
     print("OK")

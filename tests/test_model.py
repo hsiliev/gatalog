@@ -185,6 +185,30 @@ def test_thumbnails_are_turned_by_the_orientation_in_the_note():
     assert model.thumbnail_turn("", 192, 128) == 0
 
 
+def test_a_square_is_not_taken_for_a_sideways_or_a_portrait_picture():
+    note = "6000 x 6000, 16.7 million colors (24 bit)\r\nOrientation: 90 deg Counter-Clockwise"
+    assert model.thumbnail_turn(note, 128, 128) == 0
+    assert model.thumbnail_turn(note, 192, 128) == 90
+
+
+def test_a_group_counts_a_disc_of_unknown_size_as_empty():
+    cat, ids = open_cat()
+    cat.db.conn.execute("UPDATE disc SET used_bytes=NULL WHERE id=?", (ids["Italy 2019"],))
+    assert dict(model.properties(model.group_node(cat, "Trips")).rows)["Used"] == model.human_size(0)
+
+
+def test_the_disc_a_scan_is_probably_a_new_reading_of():
+    cat, ids = open_cat()
+    italy = ids["Italy 2019"]
+    assert model.matching_disc(cat, "italy 2019").id == italy              # by name, whatever the capitals
+    assert model.matching_disc(cat, "Other", label="ITALY").id == italy    # a drive: by volume label
+    assert model.matching_disc(cat, "Loose", label="ITALY").id == ids["Loose"]          # the name counts first
+    assert model.matching_disc(cat, "Other") is None and model.matching_disc(cat, "Other", label="NONE") is None
+    cat.db.conn.execute("UPDATE disc SET name='Loose' WHERE id=?", (italy,))
+    for chosen in (italy, ids["Loose"]):                                    # of two alike, the selected one
+        assert model.matching_disc(cat, "Loose", selected=chosen).id == chosen
+
+
 if __name__ == "__main__":
     for _name, _test in list(globals().items()):
         if _name.startswith("test_"):

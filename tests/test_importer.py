@@ -126,6 +126,21 @@ def test_jpeg_size_is_read_from_the_frame_header():
     assert jpeg_size(b"\xff\xd8") is None
 
 
+def test_folders_any_depth_down_and_entries_with_nothing_known():
+    levels = [Folder(n, f"level{n}", 0, None, 0, "", None, []) for n in (1, 2, 3, 2)]
+    out = os.path.join(tempfile.mkdtemp(), "c.gatalog")
+    bare = FileEntry("bare", None, None, None, "", b"not a jpeg")
+    run_import([FakeDisc("Deep", root=[bare], folders=levels)], out)
+    db = CatalogDB.open(out)
+    disc = db.discs()[0]
+    found = {e.name: e for e, _ in db.search("level")}
+    assert [p.name for p in db.path_of(found["level3"].id)] == ["level1", "level2", "level3"]
+    entry = db.search("bare")[0][0]
+    assert (entry.size, entry.mtime, entry.info) == (0, None, "")
+    assert db.thumbnail(disc.id, entry.id) == b"not a jpeg"
+    db.close()
+
+
 if __name__ == "__main__":
     for _name, _test in list(globals().items()):
         if _name.startswith("test_"):

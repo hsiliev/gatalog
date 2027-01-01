@@ -5,7 +5,7 @@ import threading
 
 import ui_harness as ui
 from gatalog import app as application
-from gatalog import drives
+from gatalog import drives, model
 from gatalog.jobs import Cancelled as JobCancelled
 from gatalog.db import sort_key
 from gatalog.jobs import check
@@ -462,6 +462,7 @@ def test_import_opens_the_converted_catalog_as_unsaved():
         person.queue = [[os.path.join(folder, "old.ctf")]]
         act(win, "import")
         saved_to(win)
+        assert not win.busy
         assert not win.cats[0].saved and win.cats[0].source_dir == folder
     finally:
         application.import_ctf = old
@@ -690,6 +691,58 @@ def test_preferences_from_the_menu():
     win, person = ui.window()
     act(win, "preferences")
     assert person.asked[-1][0] == "preferences"
+
+
+def test_rows_that_compare_equal_keep_their_order():
+    folder = tempfile.mkdtemp()
+    write_tree(folder, (("b.txt", b"1"), ("a.txt", b"1"), ("c.txt", b"1")))
+    win, person = ui.window()
+    person.queue = [folder, "Same"]
+    act(win, "scan")
+    saved_to(win)
+    win.btn_list.set_active(True)
+    for title in ("Size", "Type"):
+        for order in (Gtk.SortType.ASCENDING, Gtk.SortType.DESCENDING):
+            win.content.columnview.sort_by_column(win.content.columns[title], order)
+            assert win.content.names() == ["a.txt", "b.txt", "c.txt"]
+
+
+def test_back_with_no_history_and_the_catalog_in_use():
+    win, _ = ui.window(sample())
+    win.back_stack.clear()
+    win.go_back()
+    win.go_forward()
+    win.node = None
+    assert win.current_catalog() is win.cats[0]
+
+
+def test_rescanning_the_selected_of_two_discs_and_forgetting_the_past():
+    folder = tempfile.mkdtemp()
+    write_tree(folder, (("one.txt", b"1"),))
+    win, person = ui.window()
+    person.queue = [folder, "Twin"]
+    act(win, "scan")
+    saved_to(win)
+    person.queue = ["Twin", 1]                                  # add as new
+    act(win, "scan")
+    saved_to(win)
+    cat = win.cats[0]
+    older, newer = sorted(d.id for d in cat.db.discs())
+    write_tree(folder, (("two.txt", b"2"),))
+    win.reveal(model.disc_node(cat, cat.db.disc(newer)))
+    win.prefs.thumbnails = False
+    person.queue = ["Twin", 2]                                  # update
+    act(win, "scan")
+    saved_to(win)
+    assert [len(cat.db.children(d, None)) for d in (older, newer)] == [1, 2]
+    assert win.back_stack == [] and win.fwd_stack == []
+    person.queue = ["Twin", 0]
+    act(win, "scan")
+    assert "Thumbnails are turned off" in person.asked_details[-1]
+    win.prefs.thumbnails = True
+    person.queue = ["Twin", 0]
+    act(win, "scan")
+    assert "Thumbnails are turned off" not in person.asked_details[-1]
 
 
 if __name__ == "__main__":

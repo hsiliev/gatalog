@@ -25,6 +25,7 @@ class Answers:
 
     def __init__(self):
         self.asked, self.queue = [], []
+        self.asked_details = []
 
     def _next(self, kind, asked, then):
         self.asked.append((kind, asked))
@@ -33,7 +34,10 @@ class Answers:
             then(answer)
 
     def install(self):
-        dialogs.alert = lambda _p, message, _d, buttons, _c, then: self._next("alert", message, then)
+        def alert(_parent, message, detail, _buttons, _cancel, then):
+            self.asked_details.append(detail)
+            self._next("alert", message, then)
+        dialogs.alert = alert
         dialogs.error = lambda _p, message: self.asked.append(("error", str(message)))
         dialogs.open_files = lambda _p, title, _n, _pat, then: self._next("open", title, then)
         dialogs.save_file = lambda _p, title, folder, name, then: self._next("save", (folder, name), then)
