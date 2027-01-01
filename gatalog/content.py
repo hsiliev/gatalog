@@ -4,6 +4,7 @@ from __future__ import annotations
 from gi.repository import Gio, GLib, GObject, Gtk, Pango
 
 from . import model
+from .db import sort_key
 from .widgets import box, on_right_click, texture, type_icon
 
 LIST_PX = 22            # list view icon size
@@ -19,15 +20,16 @@ class Item(GObject.Object):
 
 def _compare(a: Item, b: Item, key: str) -> int:
     x, y = getattr(a.row, key), getattr(b.row, key)
-    difference = GLib.utf8_collate(x, y) if isinstance(x, str) else x - y
-    return (difference > 0) - (difference < 0)
+    if isinstance(x, str):
+        x, y = sort_key(x), sort_key(y)
+    return (x > y) - (x < y)
 
 
 def _thumbnail(node: model.Node):
     if node.entry is None or not node.entry.has_thumb:
         return None
     data = node.cat.db.thumbnail(node.disc_id, node.entry_id)
-    return texture(data) if data else None
+    return texture(data, node.entry.info) if data else None
 
 
 def show_picture(image: Gtk.Image, item: Item) -> None:

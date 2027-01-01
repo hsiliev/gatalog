@@ -17,7 +17,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 from . import dialogs, drives, model  # noqa: E402
 from .content import LIST_PX, Content  # noqa: E402
 from .db import CatalogDB, delete_catalog_files, new_unsaved_path, write_copy  # noqa: E402
-from .importer import Cancelled, import_ctf, scan_folder  # noqa: E402
+from .importer import Cancelled, import_ctf, scan_folder, update_disc  # noqa: E402
 from .jobs import Cancelled as JobCancelled  # noqa: E402
 from .model import Cat, Node  # noqa: E402
 from .prefs import Prefs  # noqa: E402
@@ -55,11 +55,15 @@ def _mounted(device: str, cancel) -> tuple[str, str]:
     return where, {"iso9660": "CDFS", "udf": "UDF"}.get(fs, fs.upper())
 
 
-def _scan(db_path: str, device: str | None, path: str | None, name: str, cancel, **options) -> int:
+def _scan(db_path: str, device: str | None, path: str | None, name: str, cancel, update: int | None = None,
+          label: str = "", replace: int | None = None, **options) -> int:
+    """Scan into a new disc, or `replace` one with it, or only add to the disc `update` what it lacks."""
     where, fs = _mounted(device, cancel) if device else (path, "")
     db = CatalogDB.open(db_path)
     try:
-        return scan_folder(db, where, name, fs=fs, cancel=cancel, **options)
+        if update is not None:
+            return update_disc(db, update, where, cancel=cancel, **options)
+        return scan_folder(db, where, name, label=label, fs=fs, replace=replace, cancel=cancel, **options)
     finally:
         db.close()
 
@@ -467,6 +471,11 @@ class Window(Gtk.ApplicationWindow):
                       "Only the catalog entry is deleted. Nothing on the disc is touched.", ["Cancel", "Remove"], 0,
                       lambda answer: self._remove_answered(n, answer))
 
+    def _forget_history(self):
+        self.node = None
+        self.back_stack.clear()
+        self.fwd_stack.clear()
+
     def _remove_answered(self, n: Node, answer: int):
         if answer == 1:
             n.cat.db.remove_disc(n.disc_id)
@@ -703,7 +712,23 @@ class Window(Gtk.ApplicationWindow):
         cat = self.target_catalog()
         if cat is None:
             return
-        options = dict(label=label, thumbnails=self.prefs.thumbnails, thumb_size=self.prefs.thumb_size,
+        selected = self.node.disc_id if self.node is not None and self.node.cat is cat else None
+        old = model.matching_disc(cat, name, label, selected)
+        if old is None:
+            return self._run_scan(cat, device, path, name, label=label)
+        detail = ("Update adds the files, folders and thumbnails that are missing. Nothing is removed.\n\n"
+                  "Replace deletes the entry and scans it afresh: what is no longer there is dropped, and so are "
+                  "image notes imported from WhereIsIt.")
+        if not self.prefs.thumbnails:
+            detail += "\n\nThumbnails are turned off in Preferences, so Replace leaves the disc without any."
+        where = f" (group {old.grp})" if old.grp else ""
+        choices = ({}, {"label": label}, {"update": old.id}, {"label": label, "replace": old.id})
+        dialogs.alert(self, f"“{old.name}”{where} is already in {cat.name}", detail,
+                      ["Cancel", "Add as new", "Update", "Replace"], 0,
+                      lambda answer: answer and self._run_scan(cat, device, path, name, **choices[answer]))
+
+    def _run_scan(self, cat: Cat, device: str | None, path: str | None, name: str, **how):
+        options = dict(how, thumbnails=self.prefs.thumbnails, thumb_size=self.prefs.thumb_size,
                        progress=lambda m, f: GLib.idle_add(self.set_progress, m, f))
         self.set_busy(True, "Scanning…")
 
@@ -712,6 +737,8 @@ class Window(Gtk.ApplicationWindow):
             if exc:
                 self.error(f"Scan failed: {exc}")
                 return
+            if "update" in how or "replace" in how:
+                self._forget_history()              # it may point at entries that are gone or have changed
             self.sidebar.refresh(cat)
             self.reveal(model.disc_node(cat, cat.db.disc(disc_id)))
             if device:

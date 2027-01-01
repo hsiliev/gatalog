@@ -371,9 +371,21 @@ def test_scan_a_folder():
     act(win, "scan")
     saved_to(win)
     assert win.cats[0].db.totals()[0] == 2
+    write_tree(folder, (("two.txt", b"2"),))
+    for answer, discs, names in ((0, 2, ["one.txt"]),                       # cancel
+                                 (2, 2, ["one.txt", "two.txt"]),            # update
+                                 (3, 2, ["one.txt", "two.txt"]),            # replace
+                                 (1, 3, ["one.txt", "two.txt"])):           # add as new
+        person.queue = ["Stick", answer]
+        act(win, "scan")
+        saved_to(win)
+        assert "already in" in person.asked[-1][1]
+        db = win.cats[0].db
+        stick = [d for d in db.discs() if d.name == "Stick"]
+        assert db.totals()[0] == discs and [e.name for e in db.children(stick[-1].id, None)] == names
     person.queue = [None]
     act(win, "scan")
-    assert win.cats[0].db.totals()[0] == 2
+    assert win.cats[0].db.totals()[0] == 3
 
 
 def test_choosing_a_folder_in_the_selector():
@@ -419,7 +431,7 @@ def test_scan_a_disc_in_a_drive():
         d = win.cats[0].db.discs()[0]
         assert (d.name, d.label, d.fs) == ("Holiday", "HOLIDAY", "CDFS")
         drives._run = lambda *_a, **_k: (_ for _ in ()).throw(OSError("unreadable"))
-        person.queue = ["Broken"]
+        person.queue = ["Broken", 1]                # same volume label: asks first; add as new
         act(win, "scan")
         saved_to(win)
         assert "Scan failed: unreadable" in person.asked[-1][1]

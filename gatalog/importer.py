@@ -115,7 +115,16 @@ def _import_disc(db: CatalogDB, d: Disc, cancel):
 
 
 # ----------------------------------------------------------------------------- scanning a folder / disc
-IMAGE_EXTS = {'jpg', 'jpeg', 'png', 'gif', 'bmp', 'tif', 'tiff', 'webp'}
+def image_extensions() -> set[str]:
+    """Extensions of the pictures GdkPixbuf can read here. It depends on the loaders installed (HEIC needs
+    heif-gdk-pixbuf, for one)."""
+    try:
+        import gi
+        gi.require_version('GdkPixbuf', '2.0')
+        from gi.repository import GdkPixbuf
+    except (ImportError, ValueError):       # no GdkPixbuf: make_thumbnail makes none either
+        return set()
+    return {ext.lower() for fmt in GdkPixbuf.Pixbuf.get_formats() for ext in fmt.get_extensions()}
 
 
 def make_thumbnail(path: str, size: int = 160, quality: int = 70) -> tuple[bytes, int, int] | None:
@@ -125,6 +134,7 @@ def make_thumbnail(path: str, size: int = 160, quality: int = 70) -> tuple[bytes
         gi.require_version('GdkPixbuf', '2.0')
         from gi.repository import GdkPixbuf, GLib
         pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True)
+        pb = pb.apply_embedded_orientation()         # cameras store portraits sideways, with an EXIF tag
         if pb.get_has_alpha():
             pb = pb.composite_color_simple(pb.get_width(), pb.get_height(), GdkPixbuf.InterpType.BILINEAR,
                                            255, 8, 0xFFFFFF, 0xFFFFFF)
@@ -134,63 +144,145 @@ def make_thumbnail(path: str, size: int = 160, quality: int = 70) -> tuple[bytes
         return None
 
 
+class _Merge:
+    """Walks a folder into a disc, adding what the disc lacks: entries, and thumbnails of images that have none.
+    A new disc lacks everything."""
+
+    def __init__(self, db: CatalogDB, disc_id: int, image_exts: set[str], thumb_size: int, progress: Progress | None,
+                 cancel: threading.Event | None, strict: bool = False):
+        self.db, self.disc_id, self.image_exts, self.thumb_size = db, disc_id, image_exts, thumb_size
+        self.progress, self.cancel, self.strict = progress, cancel, strict
+        self.next_id = db.next_entry_id()
+        self.rows: list[tuple] = []             # new entries
+        self.thumbs: list[tuple] = []
+        self.thumbed: list[int] = []            # old entries that got a thumbnail
+        self.grown: list[tuple[int, int]] = []  # (bytes added, old folder)
+        self.seen = 0
+        self.known: dict = {}                   # parent id -> [(id, name, is_dir, has_thumb)]
+        for eid, parent, name, is_dir, has_thumb in db.conn.execute(
+                'SELECT id, parent_id, name, is_dir, has_thumb FROM entry WHERE disc_id=?', (disc_id,)):
+            self.known.setdefault(parent, []).append((eid, name, bool(is_dir), bool(has_thumb)))
+
+    def _unreadable(self, error: OSError):
+        if self.strict:     # the old entry is about to be replaced: a partial reading must not take its place
+            raise error
+
+    def _match(self, items: list, parent: int | None) -> dict:
+        """path -> (id, has_thumb) of the items the disc already lists. Names are compared exactly first, then
+        ignoring case (old file systems are read with other capitals than WhereIsIt saw)."""
+        left = {(name, is_dir): (eid, thumb) for eid, name, is_dir, thumb in self.known.get(parent, ())}
+        found = {}
+        for path, name, is_dir in items:
+            if (name, is_dir) in left:
+                found[path] = left.pop((name, is_dir))
+        folded = {(name.casefold(), is_dir): value for (name, is_dir), value in left.items()}
+        for path, name, is_dir in items:
+            if path not in found and (name.casefold(), is_dir) in folded:
+                found[path] = folded.pop((name.casefold(), is_dir))
+        return found
+
+    def _thumbnail(self, path: str, eid: int, ext: str) -> bool:
+        if ext not in self.image_exts or not (t := make_thumbnail(path, self.thumb_size)):
+            return False
+        self.thumbs.append((eid, t[0], 'image/webp', t[1], t[2]))
+        return True
+
+    def walk(self, path: str, parent: int | None) -> int:
+        """Returns the bytes added under `path`."""
+        added = 0
+        try:
+            items = sorted(os.scandir(path), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+        except OSError as e:
+            self._unreadable(e)
+            return 0
+        found = self._match([(i.path, i.name, i.is_dir(follow_symlinks=False)) for i in items], parent)
+        for it in items:
+            _check(self.cancel)
+            try:
+                st = it.stat(follow_symlinks=False)
+            except OSError as e:
+                self._unreadable(e)
+                continue
+            is_dir = it.is_dir(follow_symlinks=False)
+            old = found.get(it.path)
+            if old is None:
+                eid = self.next_id
+                self.next_id += 1
+            else:
+                eid = old[0]
+            ext = '' if is_dir else _ext(it.name)
+            if is_dir:
+                idx = len(self.rows)
+                if old is None:
+                    self.rows.append(None)          # placed before its contents, filled in once they are counted
+                size = self.walk(it.path, eid)
+                if old is None:
+                    self.rows[idx] = (eid, self.disc_id, parent, it.name, 1, size, naive_local(st.st_mtime),
+                                      st.st_mode, '', None, 0)
+                elif size:
+                    self.grown.append((size, eid))
+                added += size
+                continue
+            if old is None:
+                has = self._thumbnail(it.path, eid, ext)
+                self.rows.append((eid, self.disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime),
+                                  st.st_mode, ext, None, int(has)))
+                added += st.st_size
+            elif not old[1] and self._thumbnail(it.path, eid, ext):
+                self.thumbed.append(eid)
+            self.seen += 1
+            if self.progress and self.seen % 50 == 0:
+                self.progress(f'Scanning {it.name}', -1)
+        return added
+
+    def run(self, root: str) -> int:
+        """Walk `root` and write what was found (no commit). Returns the bytes added."""
+        added = self.walk(root, None)
+        self.db.add_entries(self.rows)
+        self.db.add_thumbs(self.disc_id, self.thumbs)
+        self.db.conn.executemany('UPDATE entry SET has_thumb=1 WHERE id=?', ((i,) for i in self.thumbed))
+        self.db.conn.executemany('UPDATE entry SET size=COALESCE(size, 0)+? WHERE id=?', self.grown)
+        return added
+
+
 def scan_folder(db: CatalogDB, root: str, name: str, label: str = '', fs: str = '', thumbnails: bool = True,
                 thumb_size: int = 160, progress: Progress | None = None,
-                cancel: threading.Event | None = None) -> int:
-    """Add the contents of `root` to `db` as a new disc. Returns the disc id."""
+                cancel: threading.Event | None = None, replace: int | None = None) -> int:
+    """Add the contents of `root` to `db` as a new disc. Returns the disc id. With `replace`, the new disc takes the
+    place of that one (keeping its group, location and comment), which goes only if all of `root` could be read."""
+    old = db.disc(replace) if replace is not None else None
     disc_id = db.begin_disc(name=name, label=label or name, fs=fs, scanned_at=naive_local(time.time()), sector_size=2048,
-                            source='scan', source_path=root)
+                            source='scan', source_path=root, grp=old and old.grp, location=old and old.location,
+                            comment=old and old.comment)
     try:
-        next_id = db.next_entry_id()
-        rows: list[tuple] = []
-        thumbs: list[tuple[int, bytes]] = []
-        total = [0, 0]
-
-        def walk(path: str, parent: int | None) -> int:
-            nonlocal next_id
-            size_sum = 0
-            try:
-                items = sorted(os.scandir(path), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
-            except OSError:
-                return 0
-            for it in items:
-                _check(cancel)
-                try:
-                    st = it.stat(follow_symlinks=False)
-                except OSError:
-                    continue
-                eid = next_id
-                next_id += 1
-                if it.is_dir(follow_symlinks=False):
-                    idx = len(rows)
-                    rows.append(None)
-                    sub = walk(it.path, eid)
-                    rows[idx] = (eid, disc_id, parent, it.name, 1, sub, naive_local(st.st_mtime), st.st_mode, '', None, 0)
-                    size_sum += sub
-                else:
-                    ext = _ext(it.name)
-                    info, has = None, 0
-                    if thumbnails and ext in IMAGE_EXTS:
-                        t = make_thumbnail(it.path, thumb_size)
-                        if t:
-                            thumbs.append((eid, t[0], 'image/webp', t[1], t[2]))
-                            info, has = f'{t[1]} x {t[2]} (thumbnail)', 1
-                    rows.append((eid, disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime), st.st_mode, ext,
-                                 None, has))
-                    size_sum += st.st_size
-                    total[0] += 1
-                    if progress and total[0] % 50 == 0:
-                        progress(f'Scanning {it.name}', -1)
-            return size_sum
-
-        used = walk(root, None)
-        db.add_entries(rows)
-        db.add_thumbs(disc_id, thumbs)
+        image_exts = image_extensions() if thumbnails else set()
+        used = _Merge(db, disc_id, image_exts, thumb_size, progress, cancel, strict=old is not None).run(root)
         db.conn.execute('UPDATE disc SET used_bytes=? WHERE id=?', (used, disc_id))
+        if old is not None:
+            db.delete_disc(old.id)
         db.finish_disc(disc_id)
     except BaseException:
         db.rollback()
         db.conn.execute(f'DROP TABLE IF EXISTS thumb_{int(disc_id)}')
         db.conn.commit()
+        raise
+    if old is not None:
+        db.conn.execute('PRAGMA incremental_vacuum')
+    return disc_id
+
+
+def update_disc(db: CatalogDB, disc_id: int, root: str, thumbnails: bool = True, thumb_size: int = 160,
+                progress: Progress | None = None, cancel: threading.Event | None = None) -> int:
+    """Add to a disc the files, folders and thumbnails found in `root` that it lacks. Nothing is removed or
+    overwritten. Returns the disc id."""
+    try:
+        image_exts = image_extensions() if thumbnails else set()
+        merge = _Merge(db, disc_id, image_exts, thumb_size, progress, cancel)
+        added = merge.run(root)
+        db.conn.execute('UPDATE disc SET used_bytes=COALESCE(used_bytes, 0)+?, scanned_at=? WHERE id=?',
+                        (added, naive_local(time.time()), disc_id))
+        db.finish_disc(disc_id, new_ids=[row[0] for row in merge.rows])
+    except BaseException:
+        db.rollback()
         raise
     return disc_id

@@ -8,7 +8,10 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Graphene, Gtk  # noqa: E402
+
+from .model import thumbnail_turn  # noqa: E402
 
 CSS = """
 button.scan-button label { font-weight: bold; }
@@ -69,9 +72,22 @@ def clear_box(container: Gtk.Box) -> None:
         container.remove(child)
 
 
-def texture(data: bytes) -> Gdk.Texture | None:
+_ROTATIONS = {90: GdkPixbuf.PixbufRotation.CLOCKWISE, 180: GdkPixbuf.PixbufRotation.UPSIDEDOWN,
+              270: GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE}
+
+
+def texture(data: bytes, note: str = "") -> Gdk.Texture | None:
+    """The picture in `data`, turned upright if the image's note says it is not."""
     try:
-        return Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        picture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(data))
+        # only WhereIsIt's thumbnails (JPEG) can be sideways: a scan (WebP) has already turned its own
+        turn = thumbnail_turn(note, picture.get_width(), picture.get_height()) if data.startswith(b"\xff\xd8") else 0
+        if not turn:
+            return picture
+        loader = GdkPixbuf.PixbufLoader()
+        loader.write(data)
+        loader.close()
+        return Gdk.Texture.new_for_pixbuf(loader.get_pixbuf().rotate_simple(_ROTATIONS[turn]))
     except GLib.Error:
         return None
 

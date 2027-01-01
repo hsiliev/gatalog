@@ -76,3 +76,8 @@ Remove disc = `DELETE FROM disc` (cascades), `DROP TABLE thumb_N`, delete its `t
 `VACUUM INTO` or the SQLite backup API, not `cp`, while the app is running. Add a JSON export as a
 secondary format. Not yet verified: FTS5 and `WITHOUT ROWID` performance at ~4M rows; benchmark on
 generated data before committing. Do not hash file contents (reading 100 GB per disc is not worth it).
+
+## Running the UI tests
+Run `tests/test_app.py`, `tests/test_dialogs.py` and any trial launch of the app **headless**: windows on the
+real desktop obstruct the user's work. Start `gtk4-broadwayd :7` in the background, run with
+`GDK_BACKEND=broadway BROADWAY_DISPLAY=:7`, then stop that `gtk4-broadwayd`. (`xvfb-run` works too where installed.)

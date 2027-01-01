@@ -170,6 +170,21 @@ def test_times():
     assert model.format_time(86400 + 3660, True) == "1970-01-02"
 
 
+def test_thumbnails_are_turned_by_the_orientation_in_the_note():
+    def note(size, orientation):
+        return f"{size}, 16.7 million colors (24 bit)\r\nOrientation: {orientation}\r\nFlash Used: No"
+
+    ccw, cw = "90 deg Counter-Clockwise", "90 deg Clockwise"
+    assert model.thumbnail_turn(note("6000 x 4000", ccw), 192, 128) == 90
+    assert model.thumbnail_turn(note("6000 x 4000", cw), 192, 128) == 270
+    assert model.thumbnail_turn(note("4000 x 6000", ccw), 192, 128) == 270
+    assert model.thumbnail_turn(note("4000 x 6000", cw), 192, 128) == 90
+    assert model.thumbnail_turn(note("6000 x 4000", ccw), 128, 192) == 0          # already turned
+    assert model.thumbnail_turn(note("6000 x 4000", "Upsidedown"), 192, 128) == 180
+    assert model.thumbnail_turn(note("6000 x 4000", "Normal"), 192, 128) == 0
+    assert model.thumbnail_turn("", 192, 128) == 0
+
+
 if __name__ == "__main__":
     for _name, _test in list(globals().items()):
         if _name.startswith("test_"):

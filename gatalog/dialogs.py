@@ -111,8 +111,8 @@ def _note(text: str) -> Gtk.ScrolledWindow:
                               propagate_natural_height=True, has_frame=True)
 
 
-def _thumbnail(data: bytes | None) -> Gtk.Image | None:
-    picture = texture(data) if data else None
+def _thumbnail(data: bytes | None, note: str) -> Gtk.Image | None:
+    picture = texture(data, note) if data else None
     if picture is None:
         return None
     side = min(256, max(picture.get_width(), picture.get_height()))
@@ -122,7 +122,7 @@ def _thumbnail(data: bytes | None) -> Gtk.Image | None:
 def properties(parent, props: Properties) -> None:
     win, body = _window(parent, "Properties", ("Close", lambda: win.destroy()))
     win.set_default_size(460, -1)
-    parts = (_thumbnail(props.thumb), _value_grid(props.rows), _note(props.info) if props.info else None)
+    parts = (_thumbnail(props.thumb, props.info), _value_grid(props.rows), _note(props.info) if props.info else None)
     for part in parts:
         if part is not None:
             body.append(part)

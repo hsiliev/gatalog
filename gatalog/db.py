@@ -12,6 +12,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
+from gi.repository import GLib
+
 PAGE_SIZE = 1024             # thumbnails are ~5 KB blobs: small pages waste the least space in their overflow chains
 APP_ID = 0x47414C47          # "GALG"
 SCHEMA_VERSION = 1          # file format version, in PRAGMA user_version; bump on any layout change
@@ -100,6 +102,15 @@ def _entry(row) -> Entry:
 def _disc(row) -> Disc:
     r = [("" if v is None and i in (3, 4, 5, 11, 13, 14, 15, 16) else v) for i, v in enumerate(row)]
     return Disc(*r)
+
+
+def sort_key(name: str) -> str:
+    """The order names are listed in: ignores case, and "Disc 2" comes before "Disc 10"."""
+    return GLib.utf8_collate_key_for_filename(name.casefold(), -1)
+
+
+def _listing_key(e: Entry) -> tuple[bool, str]:
+    return not e.is_dir, sort_key(e.name)          # folders first
 
 
 def thumb_table(disc_id: int) -> str:
@@ -255,31 +266,41 @@ class CatalogDB:
                 out.append((row[0], row[2], row[3], row[4], row[1]))
         self.conn.executemany(f'INSERT INTO {thumb_table(disc_id)} VALUES (?,?,?,?,?)', out)
 
-    def finish_disc(self, disc_id: int):
-        """Update counts, index the names for search and commit the disc."""
+    def finish_disc(self, disc_id: int, new_ids: Iterable[int] | None = None):
+        """Update counts, index the names for search and commit the disc. `new_ids`: the entries just added to a
+        disc that was already indexed."""
         self.conn.execute(
             'UPDATE disc SET file_count=(SELECT COUNT(*) FROM entry WHERE disc_id=? AND is_dir=0), '
             'folder_count=(SELECT COUNT(*) FROM entry WHERE disc_id=? AND is_dir=1) WHERE id=?',
             (disc_id, disc_id, disc_id))
-        self.conn.execute('INSERT INTO entry_fts(rowid, name) SELECT id, name FROM entry WHERE disc_id=?', (disc_id,))
+        index = 'INSERT INTO entry_fts(rowid, name) SELECT id, name FROM entry WHERE '
+        if new_ids is None:
+            self.conn.execute(index + 'disc_id=?', (disc_id,))
+        else:
+            self.conn.executemany(index + 'id=?', ((i,) for i in new_ids))
         self.conn.commit()
 
     def rollback(self):
         self.conn.rollback()
 
     def remove_disc(self, disc_id: int):
+        self.delete_disc(disc_id)
+        self.conn.commit()
+        self.conn.execute('PRAGMA incremental_vacuum')
+
+    def delete_disc(self, disc_id: int):
+        """Take a disc out, as part of the transaction in progress."""
         c = self.conn
         c.execute("INSERT INTO entry_fts(entry_fts, rowid, name) SELECT 'delete', id, name FROM entry WHERE disc_id=?",
                   (disc_id,))
         c.execute('DELETE FROM disc WHERE id=?', (disc_id,))       # cascades to entry
         c.execute(f'DROP TABLE IF EXISTS {thumb_table(disc_id)}')
-        c.commit()
-        c.execute('PRAGMA incremental_vacuum')
 
     # ------------------------------------------------------------------ reading
     def discs(self) -> list[Disc]:
-        rows = self.conn.execute(f'SELECT {Disc.COLS} FROM disc ORDER BY COALESCE(grp, ""), name COLLATE NOCASE')
-        return [_disc(r) for r in rows]
+        rows = self.conn.execute(f'SELECT {Disc.COLS} FROM disc')
+        return sorted((_disc(r) for r in rows),         # ungrouped first, then group by group
+                      key=lambda d: (bool(d.grp), sort_key(d.grp or ''), sort_key(d.name)))
 
     def disc(self, disc_id: int) -> Disc | None:
         row = self.conn.execute(f'SELECT {Disc.COLS} FROM disc WHERE id=?', (disc_id,)).fetchone()
@@ -290,9 +311,8 @@ class CatalogDB:
             q, args = 'disc_id=? AND parent_id IS NULL', (disc_id,)
         else:
             q, args = 'disc_id=? AND parent_id=?', (disc_id, parent_id)
-        rows = self.conn.execute(
-            f'SELECT {Entry.COLS} FROM entry WHERE {q} ORDER BY is_dir DESC, name COLLATE NOCASE', args)
-        return [_entry(r) for r in rows]
+        rows = self.conn.execute(f'SELECT {Entry.COLS} FROM entry WHERE {q}', args)
+        return sorted((_entry(r) for r in rows), key=_listing_key)
 
     def subfolders(self, disc_id: int, parent_id: int | None) -> list[Entry]:
         return [e for e in self.children(disc_id, parent_id) if e.is_dir]
@@ -306,8 +326,8 @@ class CatalogDB:
         cols = ', '.join('e.' + c.strip() for c in Entry.COLS.split(','))
         rows = self.conn.execute(
             f'SELECT {cols}, EXISTS(SELECT 1 FROM entry c WHERE c.parent_id=e.id AND c.is_dir=1) FROM entry e '
-            f'WHERE {q} AND e.is_dir=1 ORDER BY e.name COLLATE NOCASE', args)
-        return [(_entry(r[:11]), bool(r[11])) for r in rows]
+            f'WHERE {q} AND e.is_dir=1', args)
+        return sorted(((_entry(r[:11]), bool(r[11])) for r in rows), key=lambda t: _listing_key(t[0]))
 
     def entry(self, entry_id: int) -> Entry | None:
         row = self.conn.execute(f'SELECT {Entry.COLS} FROM entry WHERE id=?', (entry_id,)).fetchone()
@@ -360,7 +380,8 @@ class CatalogDB:
                 f'SELECT {", ".join("e." + c.strip() for c in Entry.COLS.split(","))}, d.name FROM entry e '
                 "JOIN disc d ON d.id=e.disc_id WHERE e.name LIKE ? ESCAPE '\\' "
                 'ORDER BY e.is_dir DESC, e.name COLLATE NOCASE LIMIT ?', (like, limit)).fetchall()
-        return [(_entry(r[:11]), r[11]) for r in rows]
+        # SQL picks which matches make the limit; they are then listed like everything else
+        return sorted(((_entry(r[:11]), r[11]) for r in rows), key=lambda t: _listing_key(t[0]))
 
     def totals(self) -> tuple[int, int, int]:
         """(discs, files, bytes) of the whole catalog."""

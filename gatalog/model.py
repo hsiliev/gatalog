@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import os
+import re
 from dataclasses import dataclass
 
 from gi.repository import GLib
@@ -75,6 +76,27 @@ def format_time(ts: int | None, date_only: bool = False) -> str:
         return ""
     dt = datetime.datetime(1970, 1, 1) + datetime.timedelta(seconds=ts)
     return dt.strftime("%Y-%m-%d" if date_only else "%Y-%m-%d %H:%M")
+
+
+def thumbnail_turn(info: str, width: int, height: int) -> int:
+    """Degrees to turn a width x height thumbnail clockwise to stand it upright, going by the image's note.
+
+    WhereIsIt stores most thumbnails as the camera's sensor saw the picture, and writes the EXIF orientation in
+    the note ("6000 x 4000, ..." then "Orientation: 90 deg Counter-Clockwise"). For a normal, landscape original
+    the turn needed is the opposite of the one named; where the note gives a portrait size it is the one named.
+    A thumbnail that is already portrait has been turned."""
+    found = re.search(r"^Orientation: (90 deg Counter-Clockwise|90 deg Clockwise|Upsidedown)\s*$", info, re.M)
+    if not found:
+        return 0
+    if found[1] == "Upsidedown":
+        return 180
+    if width <= height:
+        return 0
+    turn = 90 if found[1] == "90 deg Counter-Clockwise" else 270
+    size = re.match(r"(\d+) x (\d+)", info)
+    if size and int(size[1]) < int(size[2]):
+        turn = 360 - turn
+    return turn
 
 
 # ------------------------------------------------------------------ the tree of nodes
@@ -253,6 +275,16 @@ def properties(n: Node) -> Properties:
     found = _PROPERTIES[n.kind](n)
     found.rows = [(k, v) for k, v in found.rows if v]
     return found
+
+
+# ------------------------------------------------------------------ scanning
+def matching_disc(cat: Cat, name: str, label: str = "", selected: int | None = None) -> Disc | None:
+    """The disc of `cat` that a scan with this name (or volume label, for a drive) is probably a new reading of.
+    Of several, the selected one."""
+    discs = cat.db.discs()
+    found = ([d for d in discs if d.name.casefold() == name.casefold()]
+             or [d for d in discs if label and d.label == label])
+    return next((d for d in found if d.id == selected), found[0] if found else None)
 
 
 # ------------------------------------------------------------------ saving

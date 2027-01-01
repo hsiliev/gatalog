@@ -27,13 +27,15 @@ Build it yourself with `packaging/build-deb.sh <version>`.
 
 Needs GTK 4.12 or newer and the system packages `python3-gi`, `gir1.2-gtk-4.0`, `gir1.2-gdkpixbuf-2.0`, `webp-pixbuf-loader` (the project
 `.venv` cannot see them unless created with `--system-site-packages`).
+Scans make thumbnails of every image format GdkPixbuf can read; HEIC and AVIF need `heif-gdk-pixbuf`.
 
 ## How it works
 
 Gatalog opens on a start screen with the ways to begin (once a catalog is open they are in the hamburger menu): **New catalog**, **Open catalog**, **Import WhereIsIt
 catalog**, and a list of recently opened catalogs. Once a catalog is open, **Scan** appears in the header bar: pick an
 optical drive (or *Choose folder…*) in the selector at the bottom of the sidebar and press Scan. You name the disc, and
-its folders, files and thumbnails of images are added to the catalog. **Preferences** (hamburger menu, Ctrl+,) holds whether to make
+its folders, files and thumbnails of images are added to the catalog. Scanning a disc that is already listed (same
+name, or same volume label) asks whether to **update** it (add only what is missing), **replace** it, or add it as new. **Preferences** (hamburger menu, Ctrl+,) holds whether to make
 thumbnails, their size, and the text encoding used for imported catalogs.
 
 Once a catalog is open the window is a file browser. The left side is a tree of the open catalogs: each catalog
