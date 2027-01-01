@@ -33,6 +33,47 @@ def _ext(name: str) -> str:
     return ext.lower() if dot and base else ''
 
 
+def _remove_database(path: str):
+    """The database file and the journal files SQLite keeps next to it, whichever exist."""
+    for suffix in ('', '-wal', '-shm'):
+        if os.path.exists(path + suffix):
+            os.remove(path + suffix)
+
+
+def _set_catalog_details(db: CatalogDB, cat: CtfCatalog, ctf_path: str):
+    db.set_meta('ctf_name', cat.name)
+    db.set_meta('source', 'ctf')
+    db.set_meta('source_file', os.path.basename(ctf_path))
+    db.set_meta('imported_at', str(int(time.time())))
+    if cat.user:
+        db.set_meta('user', cat.user)
+
+
+def _import_discs(db: CatalogDB, cat: CtfCatalog, progress: Progress | None, cancel: threading.Event | None):
+    done = 0
+    for rec in cat.records():
+        _check(cancel)
+        if isinstance(rec, DiscGroup):
+            continue
+        if progress:
+            progress(f'Importing {rec.name}', done / max(cat.record_count, 1))
+        _import_disc(db, rec, cancel)
+        done += 1
+
+
+def _fill_from_ctf(ctf_path: str, db_path: str, codepage: str, progress: Progress | None,
+                   cancel: threading.Event | None):
+    with CtfCatalog(ctf_path, codepage) as cat:
+        # the name is the file's, as the user knows it; the name stored inside the .ctf can be shorter
+        db = CatalogDB.create(db_path, os.path.splitext(os.path.basename(ctf_path))[0] or cat.name)
+        try:
+            _set_catalog_details(db, cat, ctf_path)
+            _import_discs(db, cat, progress, cancel)
+            db.conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        finally:
+            db.close()
+
+
 def import_ctf(ctf_path: str, db_path: str, codepage: str = 'cp1251', progress: Progress | None = None,
                cancel: threading.Event | None = None) -> str:
     """Convert a .ctf catalog into a new Gatalog file at `db_path`. Written to a temporary file first, so a
@@ -40,43 +81,12 @@ def import_ctf(ctf_path: str, db_path: str, codepage: str = 'cp1251', progress: 
     if os.path.exists(db_path):
         raise FileExistsError(db_path)
     tmp = db_path + '.partial'
-    for suffix in ('', '-wal', '-shm'):
-        if os.path.exists(tmp + suffix):
-            os.remove(tmp + suffix)
-    db = None
+    _remove_database(tmp)
     try:
-        with CtfCatalog(ctf_path, codepage) as cat:
-            # the name is the file's, as the user knows it; the name stored inside the .ctf can be shorter
-            db = CatalogDB.create(tmp, os.path.splitext(os.path.basename(ctf_path))[0] or cat.name)
-            db.set_meta('ctf_name', cat.name)
-            db.set_meta('source', 'ctf')
-            db.set_meta('source_file', os.path.basename(ctf_path))
-            db.set_meta('imported_at', str(int(time.time())))
-            if cat.user:
-                db.set_meta('user', cat.user)
-            done = 0
-            for rec in cat.records():
-                _check(cancel)
-                if isinstance(rec, DiscGroup):
-                    continue
-                if progress:
-                    progress(f'Importing {rec.name}', done / max(cat.record_count, 1))
-                _import_disc(db, rec, cancel)
-                done += 1
-        db.conn.execute('PRAGMA wal_checkpoint(TRUNCATE)')
-        db.close()
-        db = None
-        for suffix in ('-wal', '-shm'):
-            if os.path.exists(tmp + suffix):
-                os.remove(tmp + suffix)
+        _fill_from_ctf(ctf_path, tmp, codepage, progress, cancel)
         os.rename(tmp, db_path)
-    except BaseException:
-        if db is not None:
-            db.close()
-        for suffix in ('', '-wal', '-shm'):
-            if os.path.exists(tmp + suffix):
-                os.remove(tmp + suffix)
-        raise
+    finally:
+        _remove_database(tmp)          # after a success, only journal files can be left
     return db_path
 
 
@@ -187,53 +197,67 @@ class _Merge:
         self.thumbs.append((eid, t[0], 'image/webp', t[1], t[2]))
         return True
 
+    def _listing(self, path: str) -> list[os.DirEntry]:
+        """Folders first, then files, by name."""
+        try:
+            return sorted(os.scandir(path), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
+        except OSError as e:
+            self._unreadable(e)
+            return []
+
+    def _stat(self, item: os.DirEntry) -> os.stat_result | None:
+        try:
+            return item.stat(follow_symlinks=False)
+        except OSError as e:
+            self._unreadable(e)
+            return None
+
+    def _new_id(self) -> int:
+        self.next_id += 1
+        return self.next_id - 1
+
     def walk(self, path: str, parent: int | None) -> int:
         """Returns the bytes added under `path`."""
         added = 0
-        try:
-            items = sorted(os.scandir(path), key=lambda e: (not e.is_dir(follow_symlinks=False), e.name.lower()))
-        except OSError as e:
-            self._unreadable(e)
-            return 0
+        items = self._listing(path)
         found = self._match([(i.path, i.name, i.is_dir(follow_symlinks=False)) for i in items], parent)
         for it in items:
             _check(self.cancel)
-            try:
-                st = it.stat(follow_symlinks=False)
-            except OSError as e:
-                self._unreadable(e)
+            if (st := self._stat(it)) is None:
                 continue
-            is_dir = it.is_dir(follow_symlinks=False)
-            old = found.get(it.path)
-            if old is None:
-                eid = self.next_id
-                self.next_id += 1
-            else:
-                eid = old[0]
-            ext = '' if is_dir else _ext(it.name)
-            if is_dir:
-                idx = len(self.rows)
-                if old is None:
-                    self.rows.append(None)          # placed before its contents, filled in once they are counted
-                size = self.walk(it.path, eid)
-                if old is None:
-                    self.rows[idx] = (eid, self.disc_id, parent, it.name, 1, size, naive_local(st.st_mtime),
-                                      st.st_mode, '', None, 0)
-                elif size:
-                    self.grown.append((size, eid))
-                added += size
-                continue
-            if old is None:
-                has = self._thumbnail(it.path, eid, ext)
-                self.rows.append((eid, self.disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime),
-                                  st.st_mode, ext, None, int(has)))
-                added += st.st_size
-            elif not old[1] and self._thumbnail(it.path, eid, ext):
-                self.thumbed.append(eid)
-            self.seen += 1
-            if self.progress and self.seen % 50 == 0:
-                self.progress(f'Scanning {it.name}', -1)
+            add = self._folder if it.is_dir(follow_symlinks=False) else self._file
+            added += add(it, st, parent, found.get(it.path))
         return added
+
+    def _folder(self, it: os.DirEntry, st: os.stat_result, parent: int | None, old: tuple | None) -> int:
+        if old is not None:
+            if added := self.walk(it.path, old[0]):
+                self.grown.append((added, old[0]))
+            return added
+        eid, place = self._new_id(), len(self.rows)
+        self.rows.append(None)                  # placed before its contents, filled in once they are counted
+        size = self.walk(it.path, eid)
+        self.rows[place] = (eid, self.disc_id, parent, it.name, 1, size, naive_local(st.st_mtime), st.st_mode, '',
+                            None, 0)
+        return size
+
+    def _file(self, it: os.DirEntry, st: os.stat_result, parent: int | None, old: tuple | None) -> int:
+        self._count(it.name)
+        ext = _ext(it.name)
+        if old is not None:
+            if not old[1] and self._thumbnail(it.path, old[0], ext):
+                self.thumbed.append(old[0])
+            return 0
+        eid = self._new_id()
+        has = self._thumbnail(it.path, eid, ext)
+        self.rows.append((eid, self.disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime), st.st_mode, ext,
+                          None, int(has)))
+        return st.st_size
+
+    def _count(self, name: str):
+        self.seen += 1
+        if self.progress and self.seen % 50 == 0:
+            self.progress(f'Scanning {name}', -1)
 
     def run(self, root: str) -> int:
         """Walk `root` and write what was found (no commit). Returns the bytes added."""
@@ -251,9 +275,9 @@ def scan_folder(db: CatalogDB, root: str, name: str, label: str = '', fs: str = 
     """Add the contents of `root` to `db` as a new disc. Returns the disc id. With `replace`, the new disc takes the
     place of that one (keeping its group, location and comment), which goes only if all of `root` could be read."""
     old = db.disc(replace) if replace is not None else None
+    kept = {} if old is None else dict(grp=old.grp, location=old.location, comment=old.comment)
     disc_id = db.begin_disc(name=name, label=label or name, fs=fs, scanned_at=naive_local(time.time()), sector_size=2048,
-                            source='scan', source_path=root, grp=old and old.grp, location=old and old.location,
-                            comment=old and old.comment)
+                            source='scan', source_path=root, **kept)
     try:
         image_exts = image_extensions() if thumbnails else set()
         used = _Merge(db, disc_id, image_exts, thumb_size, progress, cancel, strict=old is not None).run(root)

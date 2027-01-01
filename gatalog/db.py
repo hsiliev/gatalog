@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import struct
 import uuid
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
 from gi.repository import GLib
+
+from .ctf import jpeg_size
 
 PAGE_SIZE = 1024             # thumbnails are ~5 KB blobs: small pages waste the least space in their overflow chains
 APP_ID = 0x47414C47          # "GALG"
@@ -115,19 +116,6 @@ def _listing_key(e: Entry) -> tuple[bool, str]:
 
 def thumb_table(disc_id: int) -> str:
     return f'thumb_{int(disc_id)}'
-
-
-def jpeg_size(data: bytes) -> tuple[int, int] | None:
-    i = 2
-    while i + 9 < len(data):
-        if data[i] != 0xFF:
-            return None
-        m = data[i + 1]
-        if m in (0xC0, 0xC1, 0xC2):
-            h, w = struct.unpack_from('>HH', data, i + 5)
-            return w, h
-        i += 2 + struct.unpack_from('>H', data, i + 2)[0]
-    return None
 
 
 def unsaved_dir() -> str:
