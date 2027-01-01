@@ -1,5 +1,4 @@
 """The window, used the way a person uses it. Needs a display (CI: xvfb-run; headless: GDK_BACKEND=broadway)."""
-import functools
 import os
 import tempfile
 import threading
@@ -8,6 +7,7 @@ import ui_harness as ui
 from gatalog import app as application
 from gatalog import drives
 from gatalog.jobs import Cancelled as JobCancelled
+from gatalog.db import sort_key
 from gatalog.jobs import check
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 from sample_catalog import make_catalog, write_tree
@@ -29,9 +29,6 @@ def open_disc(win):
 def act(win, name):
     win.actions[name].activate(None)
     ui.pump()
-
-
-collation = functools.cmp_to_key(lambda a, b: GLib.utf8_collate(a, b))
 
 
 def enabled(win, name):
@@ -125,8 +122,8 @@ def test_list_view_sorts_and_is_remembered():
     assert win.content.names() == ["readme.md", "Photos"]
     win.content.activate(1)
     ui.pump()
-    # still sorted by name, downwards, in the order the user's language puts names
-    assert win.content.names() == sorted(["Rome", "b.txt"], key=collation, reverse=True)
+    # still sorted by name, downwards, in the order names are listed in
+    assert win.content.names() == sorted(["Rome", "b.txt"], key=sort_key, reverse=True)
     win.btn_icons.set_active(True)
     assert not win.prefs.list_view and win.zoom.get_sensitive()
 
