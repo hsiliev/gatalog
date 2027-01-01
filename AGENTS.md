@@ -86,3 +86,4 @@ CI runs the tests in the C locale, which orders text differently from a desktop 
 
 ## How to write code here
 Prefer `/ub-mode` when writing or changing code.
+Its tools are in `~/workspace`: `crapper/crapper`, `dryer/dryer` and `mutator/mutator` (see each README).
