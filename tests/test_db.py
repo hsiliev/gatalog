@@ -89,15 +89,20 @@ def test_scan_makes_thumbnails_of_whatever_the_loaders_read():
     """AVIF stands for the formats added by a loader; it is the HEIF one that can also write."""
     import gi
     gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import GdkPixbuf
-    writable = {f.get_name() for f in GdkPixbuf.Pixbuf.get_formats() if f.is_writable()}
-    kinds = ["png", "tiff", "bmp"] + (["avif"] if "avif" in writable else [])
+    from gi.repository import GdkPixbuf, GLib
     tmp = tempfile.mkdtemp()
     os.makedirs(os.path.join(tmp, "disc"))
     picture = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 320, 200)
     picture.fill(0x336699ff)
+    kinds = ["png", "tiff", "bmp"]
     for kind in kinds:
         picture.savev(os.path.join(tmp, "disc", "a." + kind), kind, [], [])
+    try:        # not every loader that says it writes AVIF can (CI's cannot)
+        picture.savev(os.path.join(tmp, "disc", "a.avif"), "avif", [], [])
+        kinds.append("avif")
+    except GLib.Error:
+        if os.path.exists(os.path.join(tmp, "disc", "a.avif")):
+            os.remove(os.path.join(tmp, "disc", "a.avif"))
     db = CatalogDB.create(os.path.join(tmp, "c.gatalog"), "Test")
     disc_id = scan_folder(db, os.path.join(tmp, "disc"), "My disc")
     assert {e.ext for e in db.children(disc_id, None) if e.has_thumb} == set(kinds)
