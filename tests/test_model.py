@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-from gatalog import model  # noqa: E402
+from gatalog import drives, model  # noqa: E402
 from gatalog.model import Cat, Node  # noqa: E402
 from sample_catalog import make_catalog  # noqa: E402
 
@@ -207,6 +207,19 @@ def test_the_disc_a_scan_is_probably_a_new_reading_of():
     cat.db.conn.execute("UPDATE disc SET name='Loose' WHERE id=?", (italy,))
     for chosen in (italy, ids["Loose"]):                                    # of two alike, the selected one
         assert model.matching_disc(cat, "Loose", selected=chosen).id == chosen
+
+
+def test_a_disc_label_keeps_its_spaces():
+    props = "ID_CDROM_MEDIA=1\nID_FS_LABEL=My_Pictures_27\nID_FS_LABEL_ENC=My\\x20Pictures\\x2027\n"
+    assert drives.parse_media(props).label == "My Pictures 27"
+    assert drives.parse_media("ID_CDROM_MEDIA=1\nID_FS_LABEL_ENC=Снимки\\x20\\x26\\x20_1\n").label == "Снимки & _1"
+    assert drives.parse_media("ID_CDROM_MEDIA=1\nID_FS_LABEL=PLAIN\n").label == "PLAIN"
+
+
+def test_a_disc_scanned_with_underscores_for_spaces_is_still_recognised():
+    cat, ids = open_cat()
+    cat.db.conn.execute("UPDATE disc SET label='My_Pictures_27' WHERE id=?", (ids["Loose"],))
+    assert model.matching_disc(cat, "My Pictures 27", label="My Pictures 27").id == ids["Loose"]
 
 
 if __name__ == "__main__":

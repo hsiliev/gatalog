@@ -49,6 +49,15 @@ def list_drives() -> list[Drive]:
     return drives
 
 
+def _label(props: dict[str, str]) -> str:
+    """The volume label as written on the disc. ID_FS_LABEL has "_" for spaces and other characters;
+    ID_FS_LABEL_ENC keeps them, as \\x20 and the like."""
+    encoded = props.get("ID_FS_LABEL_ENC")
+    if encoded is None:
+        return props.get("ID_FS_LABEL", "")
+    return re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), encoded).strip()
+
+
 def parse_media(props: str, mount: str = "") -> Media:
     """Interpret `udevadm info -q property` output of an optical drive."""
     p = dict(line.split("=", 1) for line in props.splitlines() if "=" in line)
@@ -58,7 +67,7 @@ def parse_media(props: str, mount: str = "") -> Media:
     data = int(p.get("ID_CDROM_MEDIA_TRACK_COUNT_DATA") or 0)
     if audio and not data:
         return Media("audio")
-    return Media("data", p.get("ID_FS_LABEL", ""), mount)
+    return Media("data", _label(p), mount)
 
 
 def _run(cmd: list[str], timeout: int = 30) -> str:

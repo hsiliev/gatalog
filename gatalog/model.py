@@ -283,7 +283,8 @@ def matching_disc(cat: Cat, name: str, label: str = "", selected: int | None = N
     Of several, the selected one."""
     discs = cat.db.discs()
     found = ([d for d in discs if d.name.casefold() == name.casefold()]
-             or [d for d in discs if label and d.label == label])
+             # older scans stored the label with "_" for each space
+             or [d for d in discs if label and d.label in (label, label.replace(" ", "_"))])
     return next((d for d in found if d.id == selected), found[0] if found else None)
 
 
