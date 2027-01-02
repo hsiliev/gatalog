@@ -11,7 +11,8 @@ files. The importer is **done and validated** (35 real catalogs parse with no mi
 ## Layout
 - `sample/` was **deleted by the user's request** (it held their catalogs). Tests that use
   `sample/` (`tests/test_ctf.py`, `tests/test_import.py`) need catalogs to be copied back in or passed as arguments.
-- `gatalog/`: the app (`ctf.py` reader, `db.py` SQLite store, `importer.py`; the UI is `app.py` (window), `sidebar.py`, `content.py`,
+- `gatalog/`: the app (`ctf.py` reader, `db.py` SQLite store, `importer.py` (import and scan), `thumbs.py` and
+  `heif.py` (scan thumbnails); the UI is `app.py` (window), `sidebar.py`, `content.py`,
   `dialogs.py`, `widgets.py`, and `model.py`, which works out what they show and has no widgets). `main.py` starts it.
   `packaging/build-deb.sh` builds the .deb.
 - `main.py`: the entry point (`./main.py [catalog.gatalog | file.CTF ...]`). `tests/`: plain scripts, run each with
@@ -76,6 +77,25 @@ Remove disc = `DELETE FROM disc` (cascades), `DROP TABLE thumb_N`, delete its `t
 `VACUUM INTO` or the SQLite backup API, not `cp`, while the app is running. Add a JSON export as a
 secondary format. Not yet verified: FTS5 and `WITHOUT ROWID` performance at ~4M rows; benchmark on
 generated data before committing. Do not hash file contents (reading 100 GB per disc is not worth it).
+
+## How a scan processes data
+The disc is the limit, then decoding. Measured on a UDF disc of phone and camera photos.
+
+- The folder is listed first; the pictures are read afterwards, all together, sorted by inode. That stands for
+  disc order: UDF gives no unprivileged way to ask where a file's data is.
+- **One thread reads** (`thumbs.thumbnails`), so the drive never seeks between two files at once; up to 8 threads decode.
+- **Stored previews first.** Only the first 128 KB of a file is read when it holds a preview at least as large as the
+  thumbnail: the EXIF JPEG in a JPEG (32-36 ms a file against 174-310 ms whole), or the HEIC/AVIF preview, decoded
+  through libheif (`heif.py`). Otherwise, or if the preview does not decode, the whole file is read.
+- Camera previews can have black bars (cut off) or be turned differently from the photo (whole file is read).
+- **Whole HEIC/AVIF pictures are decoded one at a time.** GdkPixbuf hands them to glycin, and glycin 2.1.5 froze
+  for good with several at once. Do not remove that lock without rerunning many such files in parallel.
+  JPEG, PNG and TIFF decoded in parallel without freezing.
+- Progress: "Counting files" while listing, then the share of pictures done. `.ctf` import: share of entries written.
+
+## Changelog
+Every release has a section in `CHANGELOG.md`, written for users. Add a line under "Unreleased" with each change
+they would notice; before tagging, rename it to `## X.Y.Z - date`. The release workflow fails without that section.
 
 ## Running the UI tests
 Run `tests/test_app.py`, `tests/test_dialogs.py` and any trial launch of the app **headless**: windows on the
