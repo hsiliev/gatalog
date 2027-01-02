@@ -20,6 +20,8 @@ class FakeDisc(Disc):
         self.name, self.group, self._root, self._folders = name, group, list(root), list(folders)
         self.label, self.fs, self.scanned_at, self.sector_size, self.used_bytes = "LABEL", "CDFS", 1000, 2048, 4096
         self.cd_id, self.serial, self.comment = "", 7, "note"
+        self.file_count = len(self._root) + sum(len(f.files) for f in self._folders)
+        self.folder_count = len(self._folders)
 
     def root_files(self):
         return self._root
@@ -67,7 +69,9 @@ def test_import_keeps_the_tree_thumbnails_and_disc_details():
     out = os.path.join(tempfile.mkdtemp(), "c.gatalog")
     said = []
     assert run_import(two_discs(), out, progress=lambda m, f: said.append((m, f))) == out
-    assert said == [("Importing One", 0.0), ("Importing Two", 0.5)]
+    # One: 1 root file, then Photos (1), Rome (1 + 1) and Other (1 + 1) of 6 entries
+    assert said == [("Importing One", 0.0), ("Importing One", 1 / 6), ("Importing One", 2 / 6),
+                    ("Importing One", 4 / 6), ("Importing Two", 1.0)]
     assert os.listdir(os.path.dirname(out)) == ["c.gatalog"]
     db = CatalogDB.open(out)
     assert (db.name, db.get_meta("ctf_name"), db.get_meta("source"), db.get_meta("source_file"), db.get_meta("user")) \
@@ -88,6 +92,26 @@ def test_import_keeps_the_tree_thumbnails_and_disc_details():
     assert db.children(one.id, top[0].id)[0].ext == ""                    # ".hidden" has no extension
     assert [e.name for e, _ in db.search("rome")] == ["Rome"]
     db.close()
+
+
+def test_entries_of_a_catalog_are_counted_without_importing_it():
+    real = importer.CtfCatalog
+    FakeCatalog.records_given = two_discs()
+    importer.CtfCatalog = FakeCatalog
+    try:
+        assert importer.count_entries("x.ctf") == 6
+    finally:
+        importer.CtfCatalog = real
+
+
+def test_a_huge_import_reports_at_most_once_per_thousandth():
+    files = [FileEntry(f"{i}.txt", 1, 100, 0) for i in range(1)]
+    folders = [Folder(1, f"f{i}", 1, 100, 0, "", None, files) for i in range(3000)]       # 6000 entries
+    said = []
+    run_import([FakeDisc("Big", folders=folders)], os.path.join(tempfile.mkdtemp(), "c.gatalog"),
+               progress=lambda m, f: said.append(f))
+    thousandths = [int(f * 1000) for f in said]
+    assert len(thousandths) == len(set(thousandths)) > 900
 
 
 def test_a_cancelled_or_failed_import_leaves_nothing_behind():

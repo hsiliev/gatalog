@@ -447,7 +447,8 @@ def test_import_reports_failures():
 
 
 def test_import_opens_the_converted_catalog_as_unsaved():
-    old = application.import_ctf
+    old, old_count = application.import_ctf, application.count_entries
+    application.count_entries = lambda *_: 1
 
     def fake(_src, out, _codepage, progress, _cancel):
         progress("Importing", 0.5)
@@ -465,11 +466,12 @@ def test_import_opens_the_converted_catalog_as_unsaved():
         assert not win.busy
         assert not win.cats[0].saved and win.cats[0].source_dir == folder
     finally:
-        application.import_ctf = old
+        application.import_ctf, application.count_entries = old, old_count
 
 
 def test_stop_cancels_the_job():
-    old = application.import_ctf
+    old, old_count = application.import_ctf, application.count_entries
+    application.count_entries = lambda *_: 1
 
     def slow(_src, _out, _codepage, _progress, cancel):
         cancel.wait(5)
@@ -487,7 +489,7 @@ def test_stop_cancels_the_job():
         assert not win.busy and not win.stop_btn.get_visible() and enabled(win, "scan")
         act(win, "stop")
     finally:
-        application.import_ctf = old
+        application.import_ctf, application.count_entries = old, old_count
 
 
 def test_files_given_on_the_command_line():
@@ -612,13 +614,19 @@ def test_nothing_else_is_saved_or_started_while_busy():
     for fn in (win.on_save, win.on_save_copy, win.on_scan, win.on_import):
         fn()
     assert person.asked == []
+    assert win.percent.get_visible() and win.percent.get_label() == ""
     win.set_progress("Half", 0.5)
     assert win.status.get_label() == "Half" and win.progress.get_fraction() == 0.5
+    assert win.percent.get_label() == "50%"
     win.set_progress("Unknown", -1)
+    assert win.percent.get_label() == ""                       # no number while the total is not known
+    win.set_progress("Nearly", 0.999)
+    assert win.percent.get_label() == "99%"
     win.set_progress("Over", 2)
-    assert win.progress.get_fraction() == 1.0
+    assert win.progress.get_fraction() == 1.0 and win.percent.get_label() == "100%"
     win.set_busy(False)
     assert win.ready_box.get_sensitive() and enabled(win, "save") and not win.progress.get_visible()
+    assert not win.percent.get_visible()
     win.set_progress("Late", 0.1)
     assert win.status.get_label() != "Late"
 
@@ -635,15 +643,17 @@ def test_progress_covers_all_imported_files():
         db.close()
         os.replace(db.path, out)
     application.import_ctf = fake
+    old_count = application.count_entries
+    application.count_entries = lambda path, _codepage: 3 if path.endswith("a.ctf") else 1
     try:
         win, _ = ui.window()
         win.set_progress = lambda text, frac: seen.append((text, frac))
         win.import_files(["/x/a.ctf", "/x/b.ctf"])
         saved_to(win)
-        assert seen == [("a.ctf: half", 0.25), ("a.ctf: none", 0.0), ("a.ctf: unknown", -1),
-                        ("b.ctf: half", 0.75), ("b.ctf: none", 0.5), ("b.ctf: unknown", -1)]
+        assert seen == [("a.ctf: half", 0.375), ("a.ctf: none", 0.0), ("a.ctf: unknown", -1),
+                        ("b.ctf: half", 0.875), ("b.ctf: none", 0.75), ("b.ctf: unknown", -1)]
     finally:
-        application.import_ctf = old
+        application.import_ctf, application.count_entries = old, old_count
 
 
 def test_the_result_of_a_stopped_job_is_ignored():

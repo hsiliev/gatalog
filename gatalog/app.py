@@ -17,7 +17,7 @@ from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 from . import dialogs, drives, model  # noqa: E402
 from .content import LIST_PX, Content  # noqa: E402
 from .db import CatalogDB, delete_catalog_files, new_unsaved_path, write_copy  # noqa: E402
-from .importer import Cancelled, import_ctf, scan_folder, update_disc  # noqa: E402
+from .importer import Cancelled, count_entries, import_ctf, scan_folder, update_disc  # noqa: E402
 from .jobs import Cancelled as JobCancelled  # noqa: E402
 from .model import Cat, Node  # noqa: E402
 from .prefs import Prefs  # noqa: E402
@@ -239,13 +239,14 @@ class Window(Gtk.ApplicationWindow):
         self.status = Gtk.Label(xalign=0.5, ellipsize=Pango.EllipsizeMode.END, hexpand=True)
         self.progress = Gtk.ProgressBar(visible=False, valign=Gtk.Align.CENTER)
         self.progress.set_size_request(160, -1)
+        self.percent = Gtk.Label(visible=False, width_chars=4, xalign=1, css_classes=["dim-label", "numeric"])
         self.zoom = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, ZOOM_MIN, ZOOM_MAX, 8)
         self.zoom.set_value(self.prefs.zoom)
         self.zoom.set_draw_value(False)
         self.zoom.set_size_request(120, -1)
         self.zoom.set_tooltip_text("Zoom (Ctrl+scroll)")
         self.zoom.connect("value-changed", self.on_zoom)
-        bar = box(self.status, self.zoom, self.progress, spacing=8)
+        bar = box(self.status, self.zoom, self.progress, self.percent, spacing=8)
         set_margins(bar, 4)
         return bar
 
@@ -618,14 +619,17 @@ class Window(Gtk.ApplicationWindow):
 
         def work(cancel):
             done = []
-            for i, (src, out) in enumerate(jobs):
+            sizes = [count_entries(src, codepage) for src, _ in jobs]
+            total, before = max(sum(sizes), 1), 0
+            for (src, out), size in zip(jobs, sizes):
                 base = os.path.basename(src)
 
-                def prog(msg, frac, i=i, base=base):
-                    f = -1 if frac < 0 else (i + frac) / len(jobs)
+                def prog(msg, frac, before=before, size=size, base=base):
+                    f = -1 if frac < 0 else (before + frac * size) / total
                     GLib.idle_add(self.set_progress, f"{base}: {msg}", f)
                 import_ctf(src, out, codepage, prog, cancel)
                 done.append(out)
+                before += size
             return done
 
         def finished(res, exc):
@@ -753,8 +757,10 @@ class Window(Gtk.ApplicationWindow):
         self.status.set_label(text)
         if frac < 0:
             self.progress.pulse()
+            self.percent.set_label("")
         else:
             self.progress.set_fraction(min(1.0, frac))
+            self.percent.set_label(f"{int(min(1.0, frac) * 100)}%")
         return False
 
     def set_busy(self, busy: bool, message: str = ""):
@@ -762,6 +768,8 @@ class Window(Gtk.ApplicationWindow):
         self.ready_box.set_sensitive(not busy)
         self.stop_btn.set_visible(busy)
         self.progress.set_visible(busy)
+        self.percent.set_visible(busy)
+        self.percent.set_label("")
         self.ready_hint.set_visible(busy)
         self.set_cursor_from_name("wait" if busy else None)
         self._update_actions()

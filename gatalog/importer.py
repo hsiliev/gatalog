@@ -8,6 +8,7 @@ import time
 from typing import Callable
 
 from .ctf import CtfCatalog, Disc, DiscGroup
+from . import thumbs
 from .db import CatalogDB
 
 Progress = Callable[[str, float], None]     # message, fraction 0..1 (or -1 when unknown)
@@ -20,6 +21,22 @@ class Cancelled(Exception):
 def _check(cancel: threading.Event | None):
     if cancel is not None and cancel.is_set():
         raise Cancelled()
+
+
+class _Meter:
+    """Reports the share of a job done, each time it has grown by a thousandth."""
+
+    def __init__(self, progress: Progress | None, total: int):
+        self.progress, self.total = progress, max(total, 1)
+        self.done, self.shown = 0, -1
+
+    def step(self, message: str, weight: int):
+        """Before doing `weight` of the total."""
+        share = min(self.done / self.total, 1.0)
+        self.done += weight
+        if self.progress and int(share * 1000) != self.shown:
+            self.shown = int(share * 1000)
+            self.progress(message, share)
 
 
 def naive_local(ts: float) -> int:
@@ -49,16 +66,23 @@ def _set_catalog_details(db: CatalogDB, cat: CtfCatalog, ctf_path: str):
         db.set_meta('user', cat.user)
 
 
+def _entries(cat: CtfCatalog) -> int:
+    """Files and folders in all discs, as their headers say (nothing is unpacked to count them)."""
+    return sum(r.file_count + r.folder_count for r in cat.records() if isinstance(r, Disc))
+
+
+def count_entries(ctf_path: str, codepage: str = 'cp1251') -> int:
+    with CtfCatalog(ctf_path, codepage) as cat:
+        return _entries(cat)
+
+
 def _import_discs(db: CatalogDB, cat: CtfCatalog, progress: Progress | None, cancel: threading.Event | None):
-    done = 0
+    meter = _Meter(progress, _entries(cat))
     for rec in cat.records():
         _check(cancel)
         if isinstance(rec, DiscGroup):
             continue
-        if progress:
-            progress(f'Importing {rec.name}', done / max(cat.record_count, 1))
-        _import_disc(db, rec, cancel)
-        done += 1
+        _import_disc(db, rec, meter, cancel)
 
 
 def _fill_from_ctf(ctf_path: str, db_path: str, codepage: str, progress: Progress | None,
@@ -90,7 +114,7 @@ def import_ctf(ctf_path: str, db_path: str, codepage: str = 'cp1251', progress: 
     return db_path
 
 
-def _import_disc(db: CatalogDB, d: Disc, cancel):
+def _import_disc(db: CatalogDB, d: Disc, meter: _Meter, cancel):
     disc_id = db.begin_disc(
         grp=d.group, name=d.name, label=d.label, fs=d.fs, scanned_at=d.scanned_at, sector_size=d.sector_size,
         used_bytes=d.used_bytes, cd_id=d.cd_id, serial=d.serial, comment=d.comment, source='ctf')
@@ -108,11 +132,15 @@ def _import_disc(db: CatalogDB, d: Disc, cancel):
             thumbs.append((eid, thumb))
         return eid
 
-    for f in d.root_files():
+    message = f'Importing {d.name}'
+    root_files = d.root_files()
+    meter.step(message, len(root_files))
+    for f in root_files:
         add(None, f.name, False, f.size, f.mtime, f.attr, f.info, f.thumb)
     stack: list[int] = []                      # stack[level - 1] = entry id of the open folder at that level
     for fo in d.folders():
         _check(cancel)
+        meter.step(message, 1 + len(fo.files))
         del stack[fo.level - 1:]
         parent = stack[-1] if stack else None
         fid = add(parent, fo.name, True, fo.size, fo.mtime, fo.attr, fo.info, fo.thumb)
@@ -125,38 +153,11 @@ def _import_disc(db: CatalogDB, d: Disc, cancel):
 
 
 # ----------------------------------------------------------------------------- scanning a folder / disc
-def image_extensions() -> set[str]:
-    """Extensions of the pictures GdkPixbuf can read here. It depends on the loaders installed (HEIC needs
-    heif-gdk-pixbuf, for one)."""
-    try:
-        import gi
-        gi.require_version('GdkPixbuf', '2.0')
-        from gi.repository import GdkPixbuf
-    except (ImportError, ValueError):       # no GdkPixbuf: make_thumbnail makes none either
-        return set()
-    return {ext.lower() for fmt in GdkPixbuf.Pixbuf.get_formats() for ext in fmt.get_extensions()}
-
-
-def make_thumbnail(path: str, size: int = 160, quality: int = 70) -> tuple[bytes, int, int] | None:
-    """WebP thumbnail of an image file via GdkPixbuf (decodes at reduced size where the format allows)."""
-    try:
-        import gi
-        gi.require_version('GdkPixbuf', '2.0')
-        from gi.repository import GdkPixbuf, GLib
-        pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True)
-        pb = pb.apply_embedded_orientation()         # cameras store portraits sideways, with an EXIF tag
-        if pb.get_has_alpha():
-            pb = pb.composite_color_simple(pb.get_width(), pb.get_height(), GdkPixbuf.InterpType.BILINEAR,
-                                           255, 8, 0xFFFFFF, 0xFFFFFF)
-        ok, data = pb.save_to_bufferv('webp', ['quality'], [str(quality)])
-        return (bytes(data), pb.get_width(), pb.get_height()) if ok else None
-    except Exception:       # noqa: BLE001 - unreadable or unsupported image: no thumbnail
-        return None
-
-
 class _Merge:
     """Walks a folder into a disc, adding what the disc lacks: entries, and thumbnails of images that have none.
-    A new disc lacks everything."""
+    A new disc lacks everything.
+
+    The folder is listed first. The pictures are read afterwards, all together, in the order they are on the disc."""
 
     def __init__(self, db: CatalogDB, disc_id: int, image_exts: set[str], thumb_size: int, progress: Progress | None,
                  cancel: threading.Event | None, strict: bool = False):
@@ -165,9 +166,9 @@ class _Merge:
         self.next_id = db.next_entry_id()
         self.rows: list[tuple] = []             # new entries
         self.thumbs: list[tuple] = []
-        self.thumbed: list[int] = []            # old entries that got a thumbnail
+        self.pictures: list[tuple] = []         # (file number, path, entry id) of those to make a thumbnail of
+        self.seen = 0                           # files listed
         self.grown: list[tuple[int, int]] = []  # (bytes added, old folder)
-        self.seen = 0
         self.known: dict = {}                   # parent id -> [(id, name, is_dir, has_thumb)]
         for eid, parent, name, is_dir, has_thumb in db.conn.execute(
                 'SELECT id, parent_id, name, is_dir, has_thumb FROM entry WHERE disc_id=?', (disc_id,)):
@@ -190,12 +191,6 @@ class _Merge:
             if path not in found and (name.casefold(), is_dir) in folded:
                 found[path] = folded.pop((name.casefold(), is_dir))
         return found
-
-    def _thumbnail(self, path: str, eid: int, ext: str) -> bool:
-        if ext not in self.image_exts or not (t := make_thumbnail(path, self.thumb_size)):
-            return False
-        self.thumbs.append((eid, t[0], 'image/webp', t[1], t[2]))
-        return True
 
     def _listing(self, path: str) -> list[os.DirEntry]:
         """Folders first, then files, by name."""
@@ -242,29 +237,39 @@ class _Merge:
         return size
 
     def _file(self, it: os.DirEntry, st: os.stat_result, parent: int | None, old: tuple | None) -> int:
-        self._count(it.name)
+        self._count()
         ext = _ext(it.name)
+        eid = self._new_id() if old is None else old[0]
+        if ext in self.image_exts and (old is None or not old[1]):
+            self.pictures.append((it.inode(), it.path, eid))
         if old is not None:
-            if not old[1] and self._thumbnail(it.path, old[0], ext):
-                self.thumbed.append(old[0])
             return 0
-        eid = self._new_id()
-        has = self._thumbnail(it.path, eid, ext)
         self.rows.append((eid, self.disc_id, parent, it.name, 0, st.st_size, naive_local(st.st_mtime), st.st_mode, ext,
-                          None, int(has)))
+                          None, 0))
         return st.st_size
 
-    def _count(self, name: str):
+    def _count(self):
         self.seen += 1
-        if self.progress and self.seen % 50 == 0:
-            self.progress(f'Scanning {name}', -1)
+        if self.progress and self.seen % 100 == 0:
+            self.progress(f'Counting files, {self.seen:,} so far', -1)
+
+    def _make_thumbnails(self):
+        """The file number stands for the place on the disc: Linux gives no better one without root, and on
+        optical discs and ext4 it follows the order in which the files were written."""
+        meter = _Meter(self.progress, len(self.pictures))
+        jobs = (((eid, path), path) for _number, path, eid in sorted(self.pictures))
+        for (eid, path), made in thumbs.thumbnails(jobs, self.thumb_size, lambda: _check(self.cancel)):
+            meter.step(f'Scanning {os.path.basename(path)}', 1)
+            if made:
+                self.thumbs.append((eid, made[0], 'image/webp', made[1], made[2]))
 
     def run(self, root: str) -> int:
         """Walk `root` and write what was found (no commit). Returns the bytes added."""
         added = self.walk(root, None)
+        self._make_thumbnails()
         self.db.add_entries(self.rows)
         self.db.add_thumbs(self.disc_id, self.thumbs)
-        self.db.conn.executemany('UPDATE entry SET has_thumb=1 WHERE id=?', ((i,) for i in self.thumbed))
+        self.db.conn.executemany('UPDATE entry SET has_thumb=1 WHERE id=?', ((row[0],) for row in self.thumbs))
         self.db.conn.executemany('UPDATE entry SET size=COALESCE(size, 0)+? WHERE id=?', self.grown)
         return added
 
@@ -279,7 +284,7 @@ def scan_folder(db: CatalogDB, root: str, name: str, label: str = '', fs: str = 
     disc_id = db.begin_disc(name=name, label=label or name, fs=fs, scanned_at=naive_local(time.time()), sector_size=2048,
                             source='scan', source_path=root, **kept)
     try:
-        image_exts = image_extensions() if thumbnails else set()
+        image_exts = thumbs.image_extensions() if thumbnails else set()
         used = _Merge(db, disc_id, image_exts, thumb_size, progress, cancel, strict=old is not None).run(root)
         db.conn.execute('UPDATE disc SET used_bytes=? WHERE id=?', (used, disc_id))
         if old is not None:
@@ -300,7 +305,7 @@ def update_disc(db: CatalogDB, disc_id: int, root: str, thumbnails: bool = True,
     """Add to a disc the files, folders and thumbnails found in `root` that it lacks. Nothing is removed or
     overwritten. Returns the disc id."""
     try:
-        image_exts = image_extensions() if thumbnails else set()
+        image_exts = thumbs.image_extensions() if thumbnails else set()
         merge = _Merge(db, disc_id, image_exts, thumb_size, progress, cancel)
         added = merge.run(root)
         db.conn.execute('UPDATE disc SET used_bytes=COALESCE(used_bytes, 0)+?, scanned_at=? WHERE id=?',

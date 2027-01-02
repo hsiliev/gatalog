@@ -209,8 +209,8 @@ def test_scan_details():
         open(os.path.join(root, "sub", f"{i}.txt"), "wb").close()
     db = CatalogDB.create(os.path.join(tmp, "c.gatalog"), "Test")
     said = []
-    disc_id = scan_folder(db, root, "My disc", progress=lambda m, f: said.append((m.split()[0], f)))
-    assert said == [("Scanning", -1), ("Scanning", -1)]                    # every 50 of the 101 files
+    disc_id = scan_folder(db, root, "My disc", progress=lambda m, f: said.append((m, f)))
+    assert said == [("Counting files, 100 so far", -1), ("Scanning a.png", 0)]     # then the one picture
     assert db.disc(disc_id).label == "My disc"
     top = {e.name: e for e in db.children(disc_id, None)}
     assert not top["link"].is_dir and top["link"].size == os.lstat(os.path.join(root, "link")).st_size
@@ -220,7 +220,28 @@ def test_scan_details():
     db.close()
 
 
+def test_scan_reads_the_pictures_in_disc_order_and_reports_each():
+    """The order of the file numbers stands for the order on the disc."""
+    from gi.repository import GdkPixbuf
+    tmp = tempfile.mkdtemp()
+    root = os.path.join(tmp, "disc")
+    os.makedirs(os.path.join(root, "sub"))
+    names = ["z.png", os.path.join("sub", "m.png"), "a.png", "b.png"]
+    for name in names:
+        GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 32, 20).savev(os.path.join(root, name), "png",
+                                                                              [], [])
+    open(os.path.join(root, "notes.txt"), "wb").close()
+    on_disc = sorted(names, key=lambda n: os.stat(os.path.join(root, n)).st_ino)
+    db = CatalogDB.create(os.path.join(tmp, "c.gatalog"), "Test")
+    said = []
+    disc_id = scan_folder(db, root, "d", progress=lambda m, f: said.append((m, f)))
+    assert said == [(f"Scanning {os.path.basename(n)}", i / 4) for i, n in enumerate(on_disc)]
+    assert all(e.has_thumb for e in db.children(disc_id, None) if e.name.endswith(".png"))
+    db.close()
+
+
 if __name__ == "__main__":
+    test_scan_reads_the_pictures_in_disc_order_and_reports_each()
     test_scan_browse_search_remove()
     test_vacuum_copy_is_a_complete_catalog()
     test_unsaved_catalog_is_saved_by_writing_a_copy()
